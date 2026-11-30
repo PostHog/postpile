@@ -15,6 +15,7 @@ import {
   judgedReadCheck,
   judgedReadDetail,
   lastLookedAt,
+  ownNeverReadDetail,
   quietReadCheck,
   quietReadDetail,
   quietReasonDetail,
@@ -280,7 +281,7 @@ export const quietReadsMatchTheSpec: Invariant = {
 /** The action log detail of a quiet read gives its reason (and who acted) back, so the Handled quietly view can say why. */
 function quietDetailsReadBack(key: PrKey, quiet: QuietReadCheck, touched: TouchedReadCheck, judged: JudgedReadCheck, requestGone: RequestGoneReadCheck): void {
   if (quiet.kind === 'mark') {
-    const detail = quietReadDetail(quiet.bots);
+    const detail = quiet.neverRead ? ownNeverReadDetail(quiet.bots) : quietReadDetail(quiet.bots);
     ensure(JSON.stringify(botsFromQuietDetail(detail)) === JSON.stringify(quiet.bots) && quietReasonFromDetail(detail) === 'bots', `${key}: "${detail}" does not read back`);
   }
   if (touched.kind === 'mark') {

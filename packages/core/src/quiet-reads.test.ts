@@ -14,6 +14,7 @@ import {
   judgedReadCheck,
   judgedReadDetail,
   openedReadCheck,
+  ownNeverReadDetail,
   quietReadCheck,
   quietReadDetail,
   quietReasonDetail,
@@ -103,7 +104,7 @@ describe('botNames', () => {
 
 describe('quietReadCheck', () => {
   it('marks a read thread that turned unread only because of bots, naming them', () => {
-    expect(quietReadCheck(input())).toEqual({ kind: 'mark', bots: ['trunk-io[bot]', 'vercel[bot]'] });
+    expect(quietReadCheck(input())).toEqual({ kind: 'mark', bots: ['trunk-io[bot]', 'vercel[bot]'], neverRead: false });
   });
 
   it('leaves threads alone that GitHub has read or the user never read', () => {
@@ -145,19 +146,19 @@ describe('quietReadCheck', () => {
 
   it('marks the user own open PR when the bots only commented, ran CI or deployed (2026-09-30)', () => {
     const own = { ...pr, author: viewer.login };
-    expect(quietReadCheck(input({ pr: own }))).toEqual({ kind: 'mark', bots: ['trunk-io[bot]', 'vercel[bot]'] });
+    expect(quietReadCheck(input({ pr: own }))).toEqual({ kind: 'mark', bots: ['trunk-io[bot]', 'vercel[bot]'], neverRead: false });
   });
 
   it('marks the user own merged or closed PR when only bots came after the read', () => {
     const merged = { ...pr, author: viewer.login, state: 'MERGED' as const, mergedAt: at(30) };
-    expect(quietReadCheck(input({ pr: merged }))).toEqual({ kind: 'mark', bots: ['trunk-io[bot]', 'vercel[bot]'] });
+    expect(quietReadCheck(input({ pr: merged }))).toEqual({ kind: 'mark', bots: ['trunk-io[bot]', 'vercel[bot]'], neverRead: false });
     const closed = { ...pr, author: viewer.login, state: 'CLOSED' as const };
     expect(quietReadCheck(input({ pr: closed })).kind).toBe('mark');
   });
 
   it('does not take the viewer own review after the read for a person', () => {
     const ownReview = makeEvent({ id: 'own-review', prKey: pr.key, kind: 'review_approved', actor: viewer.login, at: at(25), seenAt: at(25) });
-    expect(quietReadCheck(input({ events: [humanComment(5), ownReview, botComment(30), deployResult(31)] }))).toEqual({ kind: 'mark', bots: ['trunk-io[bot]', 'vercel[bot]'] });
+    expect(quietReadCheck(input({ events: [humanComment(5), ownReview, botComment(30), deployResult(31)] }))).toEqual({ kind: 'mark', bots: ['trunk-io[bot]', 'vercel[bot]'], neverRead: false });
   });
 
   it('never marks a PR with an unseen merge without the user review, even when a bot merged it', () => {
@@ -184,7 +185,7 @@ describe('quietReadCheck', () => {
 
   it('marks right away: no wait after the newest bot activity or thread update', () => {
     const justNow = makeThreadFor(pr, { lastReadAt: at(20), updatedAt: at(55), unread: true });
-    expect(quietReadCheck(input({ thread: justNow, events: [humanComment(5), botComment(55)], prFetchedAt: at(55) }))).toEqual({ kind: 'mark', bots: ['trunk-io[bot]'] });
+    expect(quietReadCheck(input({ thread: justNow, events: [humanComment(5), botComment(55)], prFetchedAt: at(55) }))).toEqual({ kind: 'mark', bots: ['trunk-io[bot]'], neverRead: false });
   });
 });
 
@@ -485,6 +486,104 @@ describe('clickedReadCheck', () => {
 // Sep 18 the PR still waited on the team, so "Merge, it is approved" is new,
 // but merging asks nothing: only new moves that are asks block, and the
 // judged read clears it.
+describe('own PRs: only people keep them unread (2026-11-30)', () => {
+  const ownPr = makePr({ number: 7, author: viewer.login });
+  const neverRead = makeThreadFor(ownPr, { lastReadAt: null, updatedAt: at(31), unread: true, reason: 'author' });
+  const ownPush = makeEvent({ id: 'own-push', prKey: ownPr.key, kind: 'commits_pushed', actor: viewer.login, at: at(2) });
+
+  function ownInput(overrides: Partial<QuietReadInput> = {}): QuietReadInput {
+    return input({ thread: neverRead, pr: ownPr, events: [ownPush, botReview(10), botComment(30), deployResult(31)], ...overrides });
+  }
+
+  /** stamphog[bot] asks `team` to review the PR at minute 5. */
+  function botTeamRequest(target: Pr, team: string): { pr: Pr; event: PrEvent } {
+    const item = makeTimelineItem({ id: 'team-rq', actor: 'stamphog[bot]', subject: team, at: at(5) });
+    const event = makeEvent({ id: 'team-rq-event', prKey: target.key, kind: 'review_requested', actor: 'stamphog[bot]', isBot: true, sourceId: 'team-rq', at: at(5) });
+    return { pr: { ...target, timeline: [item], reviewerTeams: [team] }, event };
+  }
+
+  /** A changes request by `author` at minute 20, on the PR and as an event. */
+  function changesRequest(target: Pr, author: string): { pr: Pr; event: PrEvent } {
+    const review = makeReview({ id: 'changes', author, state: 'CHANGES_REQUESTED', submittedAt: at(20) });
+    const event = makeEvent({ id: 'changes-event', prKey: target.key, kind: 'review_changes_requested', actor: author, isBot: author.endsWith('[bot]'), sourceId: 'changes', at: at(20) });
+    return { pr: { ...target, reviews: [review], reviewDecision: 'CHANGES_REQUESTED' }, event };
+  }
+
+  it('marks a never-read own PR when only bots acted on it: no read boundary to guess', () => {
+    expect(quietReadCheck(ownInput())).toEqual({ kind: 'mark', bots: ['coderabbitai[bot]', 'trunk-io[bot]', 'vercel[bot]'], neverRead: true });
+  });
+
+  it('keeps a never-read own PR unread once a person said something on it', () => {
+    expect(quietReadCheck(ownInput({ events: [ownPush, botComment(30), humanComment(33)] }))).toEqual({ kind: 'skip', why: 'human_activity' });
+  });
+
+  it('still skips a never-read thread on someone else PR', () => {
+    expect(quietReadCheck(ownInput({ pr, thread: makeThreadFor(pr, { lastReadAt: null, updatedAt: at(31), unread: true, reason: 'author' }) }))).toEqual({ kind: 'skip', why: 'never_read' });
+  });
+
+  it('needs a snapshot of the whole PR: a list cut off at the caps never vouches without a read time', () => {
+    const cut = { ...ownPr, truncated: true, capHits: [{ list: 'comments' as const, nodes: 60, oldestAt: at(1) }] };
+    expect(quietReadCheck(ownInput({ pr: cut }))).toEqual({ kind: 'skip', why: 'stale_snapshot' });
+    const paged = { ...ownPr, truncated: true, capHits: [{ list: 'comments' as const, nodes: 60, oldestAt: at(1), complete: true }] };
+    expect(quietReadCheck(ownInput({ pr: paged })).kind).toBe('mark');
+    expect(quietReadCheck(ownInput({ prFetchedAt: at(30) }))).toEqual({ kind: 'skip', why: 'stale_snapshot' });
+  });
+
+  it('keeps the other safety checks on a never-read own PR: unseen loud news', () => {
+    const raised = { ...botComment(30), override: { loudness: 'loud' as const, reason: 'the finding needs a look', by: 'agent' as const } };
+    expect(quietReadCheck(ownInput({ events: [ownPush, raised] }))).toEqual({ kind: 'skip', why: 'unseen_loud' });
+  });
+
+  it('takes a bot request for the viewer team on their own PR for bot activity', () => {
+    const { pr: requested, event } = botTeamRequest(ownPr, 'acme/team-platform');
+    expect(botOnlySinceRead(requested, [event], null, viewer)).toHaveLength(1);
+    expect(quietReadCheck(ownInput({ pr: requested, events: [ownPush, event, botComment(30)] }))).toEqual({ kind: 'mark', bots: ['stamphog[bot]', 'trunk-io[bot]'], neverRead: true });
+    // Read before: the bots-only rule clears it the same way.
+    const read = makeThreadFor(ownPr, { lastReadAt: at(3), updatedAt: at(31), unread: true, reason: 'author' });
+    expect(quietReadCheck(ownInput({ thread: read, pr: requested, events: [ownPush, event, botComment(30)] })).kind).toBe('mark');
+  });
+
+  it('keeps a bot request for the viewer team on someone else PR an ask', () => {
+    const { pr: requested, event } = botTeamRequest(pr, 'acme/team-platform');
+    expect(botOnlySinceRead(requested, [event], at(3), viewer)).toBeNull();
+    const read = makeThreadFor(pr, { lastReadAt: at(3), updatedAt: at(31), unread: true, reason: 'review_requested' });
+    expect(quietReadCheck(input({ thread: read, pr: requested, events: [event, botComment(30)] }))).toEqual({ kind: 'skip', why: 'human_activity' });
+  });
+
+  it('does not count a bot team request on the own PR as an ask for the judged rule', () => {
+    const { pr: requested, event } = botTeamRequest(ownPr, 'acme/team-platform');
+    const thanks = { ...humanComment(30), override: { loudness: 'quiet' as const, reason: 'thanks, nothing for you', by: 'agent' as const } };
+    const read = makeThreadFor(ownPr, { lastReadAt: at(3), updatedAt: at(31), unread: true, reason: 'author' });
+    expect(judgedReadCheck(ownInput({ thread: read, pr: requested, events: [ownPush, event, thanks] }))).toEqual({ kind: 'mark', actors: ['stamphog[bot]', 'alice'] });
+  });
+
+  it('lets a bot changes request on the own PR clear: address changes made only by bots is bot noise', () => {
+    const { pr: changed, event } = changesRequest(ownPr, 'security-review[bot]');
+    const quietInput = ownInput({ pr: changed, events: [ownPush, event, botComment(30)] });
+    // Whose turn still says so; only the read leaves it to the bots.
+    expect(prWhoseTurn({ pr: changed, events: quietInput.events, userState: null, viewer })).toMatchObject({ kind: 'you', move: 'address_changes' });
+    expect(quietReadCheck(quietInput)).toEqual({ kind: 'mark', bots: ['security-review[bot]', 'trunk-io[bot]'], neverRead: true });
+    const read = makeThreadFor(ownPr, { lastReadAt: at(3), updatedAt: at(31), unread: true, reason: 'author' });
+    expect(quietReadCheck({ ...quietInput, thread: read }).kind).toBe('mark');
+  });
+
+  it("still blocks on a person's changes request on the own PR", () => {
+    const { pr: changed, event } = changesRequest(ownPr, 'bob');
+    const judged = { ...event, override: { loudness: 'quiet' as const, reason: 'routine', by: 'agent' as const } };
+    const read = makeThreadFor(ownPr, { lastReadAt: at(3), updatedAt: at(31), unread: true, reason: 'author' });
+    expect(judgedReadCheck(ownInput({ thread: read, pr: changed, events: [ownPush, judged, botComment(30)] }))).toEqual({ kind: 'skip', why: 'your_move' });
+    expect(quietReadCheck(ownInput({ pr: changed, events: [ownPush, judged, botComment(30)] }))).toEqual({ kind: 'skip', why: 'human_activity' });
+  });
+
+  it('writes and reads back its own log detail as a bots reason', () => {
+    const detail = ownNeverReadDetail(['coderabbitai[bot]', 'trunk-io[bot]']);
+    expect(detail).toBe('only bot activity on your PR, never read: coderabbitai[bot], trunk-io[bot]');
+    expect(quietReasonFromDetail(detail)).toBe('bots');
+    expect(botsFromQuietDetail(detail)).toEqual(['coderabbitai[bot]', 'trunk-io[bot]']);
+    expect(actorsFromQuietDetail(detail)).toEqual(['coderabbitai[bot]', 'trunk-io[bot]']);
+  });
+});
+
 describe('scenario: own approved PR, only old moves and bot nudges since the read', () => {
   const day = (date: number, hour = 12) => new Date(Date.UTC(2026, 8, date, hour)).toISOString();
   const lastReadAt = day(18);
@@ -532,7 +631,7 @@ describe('scenario: own approved PR, only old moves and bot nudges since the rea
     const input = caseInput(agentPr({ timeline: earlyRemoval }));
     expect(isNewYourMove(input, lastReadAt)).toBe(false);
     // Only bots since the read now: the bots-only rule clears it.
-    expect(quietReadCheck(input)).toEqual({ kind: 'mark', bots: ['stale-nudge[bot]'] });
+    expect(quietReadCheck(input)).toEqual({ kind: 'mark', bots: ['stale-nudge[bot]'], neverRead: false });
   });
 
   it('clears it after a bot reopens the approved PR: the new move is only a merge', () => {

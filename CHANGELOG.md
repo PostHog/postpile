@@ -2,6 +2,12 @@
 
 Notable changes per release. Versions follow semver. PostPile is alpha software: each release counts the minor version up (0.2.0, 0.3.0), quick fixes bump the patch (0.2.1). The first build was 0.1.0-alpha.0; later versions drop the `-alpha` suffix.
 
+## Unreleased
+
+### Fixed
+
+- Fewer of your own pull requests stay unread because of bots. PostPile now marks your own PR read on GitHub when only bots acted on it: a new PR that only review bots, CI and deploy comments touched, a bot adding your team as reviewer, or a bot requesting changes. A comment or review by a person still keeps it unread.
+
 ## 0.32.1 (2026-11-20)
 
 ### Fixed

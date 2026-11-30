@@ -6427,7 +6427,9 @@ the PR, is one of:
 Never clearable by itself: a review request to you or your team, a mention, a
 team mention, a question or reply to you, an unseen merge without your review.
 (Since 2026-10-02 a never-opened request that no longer stands may clear, see
-"Handled quietly" › Review requests that no longer stand.)
+"Handled quietly" › Review requests that no longer stand. Since 2026-11-30 a
+bot asking your team on your own PR is bot activity, not an ask, see
+"Handled quietly" › Own PRs: only people keep them unread.)
 These stay unread until you deal with them, also after the PR merged and a
 teammate reviewed. Not clearance evidence either: an agent NOT_YOURS, age,
 merged or closed state, an old handled mark or approval.
@@ -7648,7 +7650,8 @@ too).
 **The rules**, all of them must hold:
 
 1. *Read before, bots since.* GitHub has the thread unread, it has a
-   `last_read_at`, and every stored event by someone else after it is
+   `last_read_at` (or it is the user's own PR, see "Own PRs: only people
+   keep them unread" below), and every stored event by someone else after it is
    automation (`event.isBot`, or no actor at all, named "GitHub"; CI results
    had an empty actor until 0.21.0). The viewer's own events (a
    review from the CLI does not move the read time) are not someone else's
@@ -7830,6 +7833,53 @@ and the live poll pass (engine `QuietReads`). This narrows "Never clearable
 by itself: a review request to you or your team" in "GitHub unread is
 PostPile unread": a request that still stands never clears; one that was
 removed or answered no longer asks anything.
+
+**Own PRs: only people keep them unread** (Decided 2026-11-30). On the
+user's own PRs (`isPrOwner`) threads that only bots touched stayed unread on
+GitHub, so their tiles showed unread. On a DB copy, about 120 own PRs in two
+weeks were cleared by hand for three reasons, each a gap in the rules above.
+Owner decision: on their own PR only people's activity keeps a thread
+unread. The user wrote the PR and has it on the radar; what bots say about
+it shows up as checks, threads and the whose-turn footer anyway.
+
+- *Never-read own PRs.* A new PR's first notification (reason `author`)
+  comes from bots: review bots, CI, deploy comments. GitHub has no read
+  time, the user never reviewed or commented (a push is no touch), so the
+  bots-only rule skipped it as `never_read`, the acted-after rule as
+  `no_touch` and the judged rule as `never_looked`. Now the bots-only rule
+  (`quietReadCheck`) reads a never-read thread on the user's own PR from the
+  PR's start: every event by someone else on the PR must be automation, so
+  no boundary needs guessing. The snapshot must vouch for the whole PR
+  (`snapshotCoversSince` from null: a list cut off at the caps counts only
+  once paged to its end; a never-read thread pages to the end anyway), and
+  a move of the user's counts as new when it was not there when the PR was
+  opened (`isNewYourMove` from `createdAt`). Unseen merge and unseen loud
+  news still block. Log detail "only bot activity on your PR, never read:
+  coderabbitai[bot], CI"; Handled quietly reads it as the bots reason
+  ("only coderabbitai, CI"). Never-read threads on other people's PRs keep
+  the `never_read` skip.
+- *A bot asking the user's team on their own PR.* An assigner bot (or
+  stamphog) adds one of the user's teams as reviewer when the PR goes
+  ready. "A review request counts by whom it asks" made that a person's
+  ask, so the bots-only rule saw `human_activity` and the thread never
+  cleared, while loudness and pings already call it quiet ("A team request
+  on your own PR is quiet", 2026-11-04). The quiet reads now count a
+  bot-made request for one of the user's teams on their own PR as
+  automation, and the judged rule no longer counts it as an ask (core
+  `isTeamRequestOnOwnPr`, shared with loudness). Only in the quiet reads:
+  pings, snooze wake-ups, provenance and "read before acting" keep the
+  shared `isAutomation`. A person's request stays a person's activity, and
+  a bot asking the user or their team on someone else's PR stays an ask.
+- *A bot's changes request on the user's own PR.* A security or review bot
+  requesting changes makes whose turn "Address changes", a new move of the
+  user's, so the quiet reads skipped with `your_move`. Now their new-move
+  check leaves bots' changes requests (`isBotAuthor`) out on the user's own
+  PR. Whose turn, the footer and the sections still show the move: only the
+  read changes. A person's changes request still blocks.
+
+The property spec mirrors all three (`expectedQuietRead`,
+`isQuietReadAutomation`, `expectedNewMoveFromPeople` in
+`testing/spec-rules.ts`).
 
 **Capped snapshots** (Decided 2026-10-02). Bot-heavy PRs stayed unread for
 days: review bots post dozens of reviews and threads, the query keeps the

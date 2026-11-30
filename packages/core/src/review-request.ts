@@ -10,7 +10,7 @@ import { isCarrierReview } from './carrier-reviews.ts';
 import { isOwnTeam, isViewerSubject, sameLogin } from './mentions.ts';
 import { isPrOwner, prOwners } from './pr-owners.ts';
 import { isHomeTeam, isRoutingTeam } from './team-roles.ts';
-import type { IsoTime, Pr, PrEvent, Review, TimelineItem, UserPrState, Viewer } from './types.ts';
+import type { EventKind, IsoTime, Pr, PrEvent, Review, TimelineItem, UserPrState, Viewer } from './types.ts';
 
 /**
  * Who a review request event (or its removal) names: the login or
@@ -24,6 +24,20 @@ export function reviewRequestTarget(event: Pick<PrEvent, 'kind' | 'sourceId'>, p
     return null;
   }
   return pr.timeline.find((item) => item.id === event.sourceId)?.subject ?? null;
+}
+
+/**
+ * A review request for one of the viewer's teams on a PR the viewer owns:
+ * an assigner bot or CODEOWNERS asking the author's own team. Nothing for
+ * the viewer to review: quiet by loudness (2026-11-04), and bot noise for
+ * the quiet reads when a bot made it (2026-11-30). `target` is what the
+ * request names (`reviewRequestTarget`).
+ */
+export function isTeamRequestOnOwnPr(kind: EventKind, target: string | null, pr: Pr, viewer: Viewer): boolean {
+  if (kind !== 'review_requested' || !isViewerSubject(target, viewer) || !isPrOwner(pr, viewer.login)) {
+    return false;
+  }
+  return !sameLogin(target ?? '', viewer.login);
 }
 
 /** The review requests in the timeline that name the viewer or one of their teams, oldest first. */

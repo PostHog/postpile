@@ -191,7 +191,7 @@ describe('scenario: bot sticky comments edited on your own open PR', () => {
 
   it('clears it as bot-only activity right away', () => {
     const pr = ownPr(stickies);
-    expect(quietReadCheck(check(pr))).toEqual({ kind: 'mark', bots: ['posthog[bot]', 'coderabbitai[bot]', 'trunk-io[bot]', 'github-actions[bot]'] });
+    expect(quietReadCheck(check(pr))).toEqual({ kind: 'mark', bots: ['posthog[bot]', 'coderabbitai[bot]', 'trunk-io[bot]', 'github-actions[bot]'], neverRead: false });
     expect(pingRule(synced(pr).filter((event) => event.seenAt === null), pr, viewer, false).class).toBe('bot');
   });
 

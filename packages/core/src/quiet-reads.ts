@@ -12,12 +12,18 @@
 // it" and "GitHub unread is PostPile unread" have the reasons behind each
 // rule.
 //
+// On the viewer's own PR only people keep a thread unread (2026-11-30): a
+// never-read own PR clears when only bots acted on it, a bot's request for
+// one of the viewer's teams is bot activity, and a bot's changes request is
+// no new move of theirs. DESIGN.md "Handled quietly" › Own PRs: only people
+// keep them unread.
+//
 // A thread unread on GitHub keeps its tile unread until one of these clears
 // it, so none of them may look at whether the tile is unread (it always is).
 // The safety check that stands in for that is `unseen_loud`: no unseen loud
 // event on the PR.
 
-import { isAutomation } from './bots.ts';
+import { isAutomation, isMadeByAutomation } from './bots.ts';
 import type { NotificationLanding } from './debug-views.ts';
 import { editMentionOf, isRoutingTeamMention } from './events.ts';
 import { ADDRESSED_KINDS, PUSH_KINDS } from './kinds.ts';
@@ -25,10 +31,11 @@ import { isOwnEvent, lastTouch, READING_TOUCH_KINDS, type TouchKind } from './la
 import { effectiveLoudness, isUnseenLoud, isUnseenMergeWithoutReview } from './loudness.ts';
 import { isViewerSubject } from './mentions.ts';
 import { eventsAsOf, prAsOf, userStateAsOf } from './pr-as-of.ts';
-import { reviewRequest, reviewRequestTarget, teamRequestTakenBy } from './review-request.ts';
+import { isBotAuthor, isPrOwner } from './pr-owners.ts';
+import { isTeamRequestOnOwnPr, reviewRequest, reviewRequestTarget, teamRequestTakenBy } from './review-request.ts';
 import { sawEverythingBefore } from './saw-before-acting.ts';
 import { snapshotCoversSince } from './snapshot-coverage.ts';
-import type { EventKind, IsoTime, NotificationThread, Pr, PrEvent, PrKey, UserPrState, Viewer } from './types.ts';
+import type { EventKind, IsoTime, NotificationThread, Pr, PrEvent, PrKey, Review, UserPrState, Viewer } from './types.ts';
 import { prWhoseTurn } from './whose-turn.ts';
 
 /** How far back the "Handled quietly" view looks. */
@@ -43,20 +50,29 @@ export const NO_ACTOR_NAME = 'GitHub';
 /**
  * Automation by the shared rule (`isAutomation`): a bot-made review request
  * that asks the viewer or their team is a person's ask, not bot activity.
+ * Except on the viewer's own PR: a bot asking one of their teams there
+ * (`isTeamRequestOnOwnPr`, an assigner bot when the PR goes ready) asks
+ * nothing of them, so it is bot activity like loudness already says
+ * (2026-11-30). A person's request stays a person's activity.
  */
 function isAutomationOn(event: PrEvent, pr: Pr, viewer: Viewer): boolean {
-  return isAutomation(event, reviewRequestTarget(event, pr), viewer);
+  const target = reviewRequestTarget(event, pr);
+  if (isMadeByAutomation(event) && isTeamRequestOnOwnPr(event.kind, target, pr, viewer)) {
+    return true;
+  }
+  return isAutomation(event, target, viewer);
 }
 
 /**
- * The events by someone else after the thread's last read, when every one of
- * them is automation. The viewer's own events (a review from the CLI) are not
- * someone else's activity and are left out. Null when a person took part, or
- * when nothing by someone else after the read is known (the thread turned
- * unread for a reason the app cannot see).
+ * The events by someone else after the thread's last read (null: never read,
+ * every event on the PR), when every one of them is automation. The viewer's
+ * own events (a review from the CLI) are not someone else's activity and are
+ * left out. Null when a person took part, or when nothing by someone else
+ * after the read is known (the thread turned unread for a reason the app
+ * cannot see).
  */
-export function botOnlySinceRead(pr: Pr, events: PrEvent[], lastReadAt: IsoTime, viewer: Viewer): PrEvent[] | null {
-  const since = events.filter((event) => event.at > lastReadAt && !isOwnEvent(event, viewer));
+export function botOnlySinceRead(pr: Pr, events: PrEvent[], lastReadAt: IsoTime | null, viewer: Viewer): PrEvent[] | null {
+  const since = events.filter((event) => (lastReadAt === null || event.at > lastReadAt) && !isOwnEvent(event, viewer));
   if (since.length === 0 || !since.every((event) => isAutomationOn(event, pr, viewer))) {
     return null;
   }
@@ -71,7 +87,8 @@ export function botNames(events: PrEvent[]): string[] {
 /**
  * Why a thread is left alone:
  * - not_unread: GitHub has it read already
- * - never_read: the user never read it (no last_read_at), so it is not "back" because of bots
+ * - never_read: the user never read it (no last_read_at) and does not own the PR, so it is not "back"
+ *   because of bots; a never-read own PR is read from its start (2026-11-30)
  * - stale_snapshot: the stored PR snapshot is older than the thread's last update (a PR the
  *   sync left out at its cap, or whose fetch failed), or the query's caps cut it inside the
  *   unread interval (`snapshotCoversSince`), so a person's comment may be missing
@@ -82,7 +99,8 @@ export function botNames(events: PrEvent[]): string[] {
  */
 export type QuietSkip = 'not_unread' | 'never_read' | 'stale_snapshot' | 'human_activity' | 'unseen_merge' | 'unseen_loud' | 'your_move';
 
-export type QuietReadCheck = { kind: 'mark'; bots: string[] } | { kind: 'skip'; why: QuietSkip };
+/** `neverRead`: the thread was never read, so the rule looked at everything on the user's own PR. */
+export type QuietReadCheck = { kind: 'mark'; bots: string[]; neverRead: boolean } | { kind: 'skip'; why: QuietSkip };
 
 export interface QuietReadInput {
   thread: NotificationThread;
@@ -132,19 +150,48 @@ export function isNewYourMove(input: Pick<QuietReadInput, 'pr' | 'events' | 'use
   return before.kind !== 'you' || before.move !== now.move;
 }
 
-/** Whether PostPile may mark this PR thread read on GitHub by itself, and if not, the first reason why not. */
+/** A bot's changes request (`isBotAuthor`: a deleted account stays a person). */
+function isBotChangesRequest(review: Review): boolean {
+  return review.state === 'CHANGES_REQUESTED' && isBotAuthor(review.author);
+}
+
+/**
+ * `isNewYourMove` for the quiet reads: on the viewer's own PR a bot's
+ * changes request (a security or review bot) is bot noise, so "address
+ * changes" made only by bots does not keep the thread unread (2026-11-30).
+ * Whose turn on the tile still shows it; only the read is left to the bots
+ * rule. A person's changes request still blocks.
+ */
+function isNewMoveFromPeople(input: Pick<QuietReadInput, 'pr' | 'events' | 'userState' | 'viewer' | 'notYours'>, since: IsoTime): boolean {
+  const { pr, viewer } = input;
+  if (!isPrOwner(pr, viewer.login)) {
+    return isNewYourMove(input, since);
+  }
+  const withoutBotChanges = { ...pr, reviews: pr.reviews.filter((review) => !isBotChangesRequest(review)) };
+  return isNewYourMove({ ...input, pr: withoutBotChanges }, since);
+}
+
+/**
+ * Whether PostPile may mark this PR thread read on GitHub by itself, and if
+ * not, the first reason why not. A never-read thread on the user's own PR
+ * is read from the PR's start (2026-11-30): they wrote it, so with only
+ * bots on it there is no read boundary to guess. The snapshot then has to
+ * cover the whole PR (`snapshotCoversSince` from null), and a move counts
+ * as new when it was not there when the PR was opened.
+ */
 export function quietReadCheck(input: QuietReadInput): QuietReadCheck {
   const { thread, pr, events, viewer } = input;
   if (!thread.unread) {
     return { kind: 'skip', why: 'not_unread' };
   }
-  if (thread.lastReadAt === null) {
+  const since = thread.lastReadAt;
+  if (since === null && !isPrOwner(pr, viewer.login)) {
     return { kind: 'skip', why: 'never_read' };
   }
-  if (!prCoversThread(input, thread.lastReadAt)) {
+  if (!prCoversThread(input, since)) {
     return { kind: 'skip', why: 'stale_snapshot' };
   }
-  const botEvents = botOnlySinceRead(pr, events, thread.lastReadAt, viewer);
+  const botEvents = botOnlySinceRead(pr, events, since, viewer);
   if (botEvents === null) {
     return { kind: 'skip', why: 'human_activity' };
   }
@@ -154,15 +201,15 @@ export function quietReadCheck(input: QuietReadInput): QuietReadCheck {
   if (events.some(isUnseenLoud)) {
     return { kind: 'skip', why: 'unseen_loud' };
   }
-  if (isNewYourMove(input, thread.lastReadAt)) {
+  if (isNewMoveFromPeople(input, since ?? pr.createdAt)) {
     return { kind: 'skip', why: 'your_move' };
   }
-  return { kind: 'mark', bots: botNames(botEvents) };
+  return { kind: 'mark', bots: botNames(botEvents), neverRead: since === null };
 }
 
 /**
  * Why PostPile marked a thread read by itself:
- * - bots: only bot activity since the user's last read
+ * - bots: only bot activity since the user's last read, or on their own PR they never read
  * - approved, changes_requested, reviewed, replied: the user acted on the PR after every unread event
  * - judged: since the user last looked only automation and people's activity the events agent judged as not needing them
  * - request_gone: a never-opened review request that no longer stands, and since it only automation and judged activity
@@ -257,7 +304,8 @@ function isRequestOfViewer(event: PrEvent, pr: Pr, viewer: Viewer): boolean {
  * An ask of the viewer, never cleared by PostPile itself: a mention, team
  * mention, question or reply to them, a person's comment edit that now
  * mentions them or a home team (`editMentionOf`), a review request of them
- * or their team (whoever clicked it), a merge without their review they
+ * or their team (whoever clicked it, except a bot asking their team on their
+ * own PR: `isAutomationOn`), a merge without their review they
  * have not seen. The agent lowering it does not change that: only the
  * viewer deals with an ask. A mention of only routing teams is FYI
  * (DESIGN.md "Team roles"), so it is not one: the agent judges it like
@@ -271,7 +319,7 @@ export function isAskOfViewer(event: PrEvent, pr: Pr, viewer: Viewer): boolean {
     return editMentionOf(event, pr, viewer) !== null;
   }
   if (event.kind === 'review_requested') {
-    return isRequestOfViewer(event, pr, viewer);
+    return isRequestOfViewer(event, pr, viewer) && !isAutomationOn(event, pr, viewer);
   }
   return isUnseenMergeWithoutReview(event);
 }
@@ -391,7 +439,7 @@ export function judgedReadCheck(input: QuietReadInput): JudgedReadCheck {
   if (events.some(isUnseenMergeWithoutReview)) {
     return { kind: 'skip', why: 'unseen_merge' };
   }
-  if (isNewYourMove(input, since)) {
+  if (isNewMoveFromPeople(input, since)) {
     return { kind: 'skip', why: 'your_move' };
   }
   return { kind: 'mark', actors: botNames(after) };
@@ -491,7 +539,7 @@ export function requestGoneReadCheck(input: QuietReadInput): RequestGoneReadChec
   if (events.some(isUnseenMergeWithoutReview)) {
     return { kind: 'skip', why: 'unseen_merge' };
   }
-  if (isNewYourMove(input, requestAt)) {
+  if (isNewMoveFromPeople(input, requestAt)) {
     return { kind: 'skip', why: 'your_move' };
   }
   return { kind: 'mark', actors: botNames(after) };
@@ -708,6 +756,7 @@ export function openedReadCheck(input: OpenedReadInput): OpenedReadCheck {
 }
 
 const QUIET_DETAIL_PREFIX = 'only bot activity since your last read: ';
+const OWN_NEVER_READ_DETAIL_PREFIX = 'only bot activity on your PR, never read: ';
 const JUDGED_DETAIL_PREFIX = 'nothing that needs you since you last looked: ';
 const REQUEST_GONE_DETAIL_PREFIX = 'review request no longer stands, nothing that needs you since: ';
 
@@ -741,6 +790,11 @@ export function quietReadDetail(bots: string[]): string {
   return `${QUIET_DETAIL_PREFIX}${bots.join(', ')}`;
 }
 
+/** Action log detail of a quiet mark-read of the user's own PR they never read (2026-11-30), naming the bots. */
+export function ownNeverReadDetail(bots: string[]): string {
+  return `${OWN_NEVER_READ_DETAIL_PREFIX}${bots.join(', ')}`;
+}
+
 /** Action log detail of a judged quiet mark-read, naming everyone since the user last looked. */
 export function judgedReadDetail(actors: string[]): string {
   return `${JUDGED_DETAIL_PREFIX}${actors.join(', ')}`;
@@ -751,9 +805,10 @@ export function requestGoneReadDetail(actors: string[]): string {
   return `${REQUEST_GONE_DETAIL_PREFIX}${actors.join(', ')}`;
 }
 
-/** The bots a quiet mark-read's log detail names; empty for any other detail. */
+/** The bots a quiet mark-read's log detail names, since the last read or on a never-read own PR; empty for any other detail. */
 export function botsFromQuietDetail(detail: string): string[] {
-  return detail.startsWith(QUIET_DETAIL_PREFIX) ? namesAfter(detail, QUIET_DETAIL_PREFIX) : [];
+  const prefix = [QUIET_DETAIL_PREFIX, OWN_NEVER_READ_DETAIL_PREFIX].find((text) => detail.startsWith(text));
+  return prefix === undefined ? [] : namesAfter(detail, prefix);
 }
 
 /** Who a quiet mark-read's log detail names: the bots, everyone since the user last looked, or since the request; empty for any other detail. */

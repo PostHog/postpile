@@ -4,7 +4,7 @@ import { ADDRESSED_KINDS, PUSH_KINDS } from './kinds.ts';
 import { isViewerSubject, sameLogin } from './mentions.ts';
 import { mergeQueueFailureAt } from './merge-queue.ts';
 import { isPrOwner } from './pr-owners.ts';
-import { viewerAskedToReview } from './review-request.ts';
+import { isTeamRequestOnOwnPr, viewerAskedToReview } from './review-request.ts';
 import { isRoutingTeam } from './team-roles.ts';
 import type { EventDisplayState, EventKind, IsoTime, Loudness, NotificationReason, NotificationThread, Pr, PrEvent, UserPrState, Viewer } from './types.ts';
 import type { EventView } from './views.ts';
@@ -81,16 +81,9 @@ function isRequestForViewer(input: LoudnessInput): boolean {
   return input.kind === 'review_requested' && isViewerSubject(input.subject, input.viewer);
 }
 
-/**
- * A review request for one of the viewer's teams on a PR the viewer owns:
- * an assigner bot or CODEOWNERS asking the author's own team. Nothing for
- * the viewer to review (2026-11-04).
- */
-function isTeamRequestOnOwnPr(input: LoudnessInput): boolean {
-  if (!isRequestForViewer(input) || !isViewersPr(input)) {
-    return false;
-  }
-  return !sameLogin(input.subject ?? '', input.viewer.login);
+/** A review request for one of the viewer's teams on a PR they own (`isTeamRequestOnOwnPr`, 2026-11-04). */
+function isOwnPrTeamRequest(input: LoudnessInput): boolean {
+  return isTeamRequestOnOwnPr(input.kind, input.subject ?? null, input.pr, input.viewer);
 }
 
 /** The event is the author's push or reply after the viewer's changes request (needs `at`). */
@@ -249,7 +242,7 @@ export const LOUDNESS_TABLE: readonly LoudnessRow[] = [
   {
     // An assigner bot asking the viewer's team on their own PR: nothing for them to review (2026-11-04).
     name: 'team review requested on your own PR',
-    when: isTeamRequestOnOwnPr,
+    when: isOwnPrTeamRequest,
     loudness: 'quiet',
     reason: 'team review requested on your own PR',
   },

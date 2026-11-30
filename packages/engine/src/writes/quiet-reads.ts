@@ -1,6 +1,7 @@
 import {
   judgedReadCheck,
   judgedReadDetail,
+  ownNeverReadDetail,
   prReadScope,
   quietReadCheck,
   quietReadDetail,
@@ -39,7 +40,7 @@ const NOTHING_DONE: QuietReadsResult = { marked: [], errors: [] };
 
 /**
  * The log detail when a thread may be marked read: only bots since the last
- * read, else the user acted after it, else everything since they last looked
+ * read (or on the user's own PR they never read), else the user acted after it, else everything since they last looked
  * is automation or a person the events agent judged as not needing them,
  * else a never-opened review request no longer stands and nothing since
  * needs them.
@@ -47,7 +48,7 @@ const NOTHING_DONE: QuietReadsResult = { marked: [], errors: [] };
 function quietDetail(input: QuietReadInput): string | null {
   const bots = quietReadCheck(input);
   if (bots.kind === 'mark') {
-    return quietReadDetail(bots.bots);
+    return bots.neverRead ? ownNeverReadDetail(bots.bots) : quietReadDetail(bots.bots);
   }
   const touched = touchedReadCheck(input);
   if (touched.kind === 'mark') {
