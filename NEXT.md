@@ -1935,6 +1935,12 @@ the app meanwhile.
 
 ## Decided
 
+- **Own PRs: only people keep them unread** (2026-11-30, owner; DESIGN.md
+  "Handled quietly" › Own PRs: only people keep them unread): on the user's
+  own PRs only people's activity keeps a thread unread. A bot asking their
+  team for a review and a bot's changes request count as bot noise for the
+  quiet reads, and a never-read own PR clears when only bots acted on it.
+  Whose turn and the footer still show a bot's changes request.
 - **Several Claude accounts** (2026-11-20, owner; DESIGN.md "Claude
   accounts"): preferred account plus automatic fallback on usage limit,
   shown in a footer item.

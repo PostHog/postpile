@@ -11,6 +11,7 @@ import {
   judgedReadCheck,
   judgedReadDetail,
   nextTopicStatus,
+  ownNeverReadDetail,
   quietReadCheck,
   quietReadDetail,
   quietReasonDetail,
@@ -126,7 +127,7 @@ interface StepChange {
 function quietDetail(input: QuietReadInput): string | null {
   const bots = quietReadCheck(input);
   if (bots.kind === 'mark') {
-    return quietReadDetail(bots.bots);
+    return bots.neverRead ? ownNeverReadDetail(bots.bots) : quietReadDetail(bots.bots);
   }
   const touched = touchedReadCheck(input);
   if (touched.kind === 'mark') {

@@ -31,6 +31,7 @@ import {
   isRoutingTeam,
   isViewerLogin,
   isViewerRequestEvent,
+  isViewerTeam,
   latestViewerRequestAt,
   mentionsOnlyRoutingTeams,
   namedOwner,
@@ -76,6 +77,21 @@ export function isAutomationEvent(pr: Pr, viewer: Viewer | null, event: PrEvent)
   const madeByAutomation = event.isBot || event.actor === '';
   const asksTheViewer = event.kind === 'review_requested' && viewer !== null && asksViewer(viewer, requestSubjectOf(pr, event));
   return madeByAutomation && !asksTheViewer;
+}
+
+/** A bot (or no actor) asked one of the viewer's teams to review the viewer's own PR. */
+function isBotTeamRequestOnOwnPr(pr: Pr, viewer: Viewer, event: PrEvent): boolean {
+  const madeByAutomation = event.isBot || event.actor === '';
+  return madeByAutomation && event.kind === 'review_requested' && viewerOwns(pr, viewer) && isViewerTeam(viewer, requestSubjectOf(pr, event));
+}
+
+/**
+ * Automation as the quiet reads count it (DESIGN "Handled quietly" › Own
+ * PRs: only people keep them unread, 2026-11-30): `isAutomationEvent`, and
+ * also a bot asking one of the viewer's teams on the viewer's own PR.
+ */
+export function isQuietReadAutomation(pr: Pr, viewer: Viewer, event: PrEvent): boolean {
+  return isAutomationEvent(pr, viewer, event) || isBotTeamRequestOnOwnPr(pr, viewer, event);
 }
 
 /** The ask an event makes: a person's edit that now mentions the viewer asks like a mention, one naming a home team like a team mention. */
@@ -947,6 +963,19 @@ export function expectedNewMove(input: Pick<QuietReadSpecInput, 'pr' | 'events' 
   return then.kind !== 'you' || then.move !== now.move;
 }
 
+/**
+ * `expectedNewMove` for the quiet reads: on the viewer's own PR a bot's
+ * changes request is left out, so a move only bots made keeps nothing
+ * unread (2026-11-30). A deleted account ('') counts as a person.
+ */
+export function expectedNewMoveFromPeople(input: Pick<QuietReadSpecInput, 'pr' | 'events' | 'viewer' | 'userState' | 'notYours'>, since: IsoTime): boolean {
+  if (!viewerOwns(input.pr, input.viewer)) {
+    return expectedNewMove(input, since);
+  }
+  const reviews = input.pr.reviews.filter((review) => !(review.state === 'CHANGES_REQUESTED' && review.author !== '' && isAutomationLogin(review.author)));
+  return expectedNewMove({ ...input, pr: { ...input.pr, reviews } }, since);
+}
+
 function othersEvents(input: Pick<QuietReadSpecInput, 'events' | 'viewer'>): PrEvent[] {
   return input.events.filter((event) => !isViewerLogin(input.viewer, event.actor));
 }
@@ -966,7 +995,9 @@ function actorNames(events: PrEvent[]): string[] {
  * turned unread only because of automation, on a fresh complete snapshot,
  * no unseen merge without their
  * review, no unseen loud news on the PR, no move of theirs new since the
- * read. Whether the tile
+ * read. A thread never read counts only on the viewer's own PR, from its
+ * start: the whole snapshot must vouch, and a move is new when it was not
+ * there when the PR was opened (2026-11-30). Whether the tile
  * is unread never matters: its thread is unread, so it always is. Liveness
  * too: all of that holds, so it marks.
  */
@@ -975,15 +1006,15 @@ export function expectedQuietRead(input: QuietReadSpecInput): QuietReadCheck {
   if (!thread.unread) {
     return { kind: 'skip', why: 'not_unread' };
   }
-  if (thread.lastReadAt === null) {
+  const readAt = thread.lastReadAt;
+  if (readAt === null && !viewerOwns(pr, viewer)) {
     return { kind: 'skip', why: 'never_read' };
   }
-  if (!snapshotIsFresh(thread, input.prFetchedAt, pr.truncated === true, pr, thread.lastReadAt)) {
+  if (!snapshotIsFresh(thread, input.prFetchedAt, pr.truncated === true, pr, readAt)) {
     return { kind: 'skip', why: 'stale_snapshot' };
   }
-  const readAt = thread.lastReadAt;
-  const since = othersEvents(input).filter((event) => event.at > readAt);
-  if (since.length === 0 || !since.every((event) => isAutomationEvent(pr, viewer, event))) {
+  const since = othersEvents(input).filter((event) => readAt === null || event.at > readAt);
+  if (since.length === 0 || !since.every((event) => isQuietReadAutomation(pr, viewer, event))) {
     return { kind: 'skip', why: 'human_activity' };
   }
   if (input.events.some(isUnseenMergeWithoutViewer)) {
@@ -992,10 +1023,10 @@ export function expectedQuietRead(input: QuietReadSpecInput): QuietReadCheck {
   if (input.events.some(isUnseenLoudEvent)) {
     return { kind: 'skip', why: 'unseen_loud' };
   }
-  if (expectedNewMove(input, readAt)) {
+  if (expectedNewMoveFromPeople(input, readAt ?? pr.createdAt)) {
     return { kind: 'skip', why: 'your_move' };
   }
-  return { kind: 'mark', bots: actorNames(since) };
+  return { kind: 'mark', bots: actorNames(since), neverRead: readAt === null };
 }
 
 const TOUCH_REASONS: Partial<Record<SpecTouchKind, 'approved' | 'changes_requested' | 'reviewed' | 'replied'>> = {
@@ -1033,7 +1064,7 @@ export function expectedTouchedRead(input: QuietReadSpecInput): TouchedReadCheck
     return { kind: 'skip', why: 'acted_without_seeing' };
   }
   const late = unread.filter((event) => event.at > touch.at);
-  if (!late.every((event) => isAutomationEvent(pr, viewer, event))) {
+  if (!late.every((event) => isQuietReadAutomation(pr, viewer, event))) {
     return { kind: 'skip', why: 'activity_after' };
   }
   if (input.events.some((event) => isUnseenMergeWithoutViewer(event) && event.at > touch.at)) {
@@ -1050,8 +1081,9 @@ export function expectedTouchedRead(input: QuietReadSpecInput): TouchedReadCheck
  * clearable by itself): a mention, team mention (of a home team), question
  * or reply to them, a person's comment edit that now mentions them or a
  * home team, a review request naming them or their team (whoever
- * made it), a merge without their review they have not seen. Whatever the
- * agent made of it.
+ * made it, except a bot asking their team on their own PR, 2026-11-30), a
+ * merge without their review they have not seen. Whatever the agent made
+ * of it.
  */
 export function isAskEvent(pr: Pr, viewer: Viewer, event: PrEvent): boolean {
   if (event.kind === 'team_mention') {
@@ -1066,7 +1098,7 @@ export function isAskEvent(pr: Pr, viewer: Viewer, event: PrEvent): boolean {
     return editAsks(pr, viewer, event) !== null;
   }
   if (event.kind === 'review_requested') {
-    return asksViewer(viewer, requestSubjectOf(pr, event));
+    return asksViewer(viewer, requestSubjectOf(pr, event)) && !isBotTeamRequestOnOwnPr(pr, viewer, event);
   }
   return isUnseenMergeWithoutViewer(event);
 }
@@ -1121,7 +1153,7 @@ export function expectedJudgedRead(input: QuietReadSpecInput): JudgedReadCheck {
   if (input.events.some(isUnseenLoudEvent) || after.some((event) => effectiveLoudnessOf(event) === 'loud')) {
     return { kind: 'skip', why: 'unseen_loud' };
   }
-  const people = after.filter((event) => !isAutomationEvent(pr, viewer, event));
+  const people = after.filter((event) => !isQuietReadAutomation(pr, viewer, event));
   if (people.length === 0) {
     return { kind: 'skip', why: 'no_people' };
   }
@@ -1131,7 +1163,7 @@ export function expectedJudgedRead(input: QuietReadSpecInput): JudgedReadCheck {
   if (input.events.some(isUnseenMergeWithoutViewer)) {
     return { kind: 'skip', why: 'unseen_merge' };
   }
-  if (expectedNewMove(input, since)) {
+  if (expectedNewMoveFromPeople(input, since)) {
     return { kind: 'skip', why: 'your_move' };
   }
   return { kind: 'mark', actors: actorNames(after) };
@@ -1185,14 +1217,14 @@ export function expectedRequestGoneRead(input: QuietReadSpecInput): RequestGoneR
   if (unseenLoud || after.some((event) => effectiveLoudnessOf(event) === 'loud')) {
     return { kind: 'skip', why: 'unseen_loud' };
   }
-  const people = after.filter((event) => !isAutomationEvent(pr, viewer, event));
+  const people = after.filter((event) => !isQuietReadAutomation(pr, viewer, event));
   if (!people.every(needsNothingFromViewer)) {
     return { kind: 'skip', why: 'not_judged' };
   }
   if (input.events.some(isUnseenMergeWithoutViewer)) {
     return { kind: 'skip', why: 'unseen_merge' };
   }
-  if (expectedNewMove(input, requestAt)) {
+  if (expectedNewMoveFromPeople(input, requestAt)) {
     return { kind: 'skip', why: 'your_move' };
   }
   return { kind: 'mark', actors: actorNames(after) };

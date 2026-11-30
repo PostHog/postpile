@@ -30,7 +30,7 @@ import {
   specMergeQueue,
   specPrIcon,
 } from './spec-facts.ts';
-import { cutSnapshotHoldsSince, expectedSnoozePhase, isAskEvent, isAutomationEvent, lastLooked } from './spec-rules.ts';
+import { cutSnapshotHoldsSince, expectedSnoozePhase, isAskEvent, isQuietReadAutomation, lastLooked } from './spec-rules.ts';
 
 /**
  * Why a tracked open PR can sit in To review while its move is not Review,
@@ -151,9 +151,9 @@ export const quietReadsNeverHideAsks: Invariant = {
       const quiet = quietReadCheck(input);
       const touched = touchedReadCheck(input);
       const judged = judgedReadCheck(input);
-      const humanNews = events.filter((event) => isNews(event) && !isViewerLogin(board.viewer, event.actor) && !isAutomationEvent(pr, board.viewer, event));
+      const humanNews = events.filter((event) => isNews(event) && !isViewerLogin(board.viewer, event.actor) && !isQuietReadAutomation(pr, board.viewer, event));
       if (quiet.kind === 'mark') {
-        ensure(!pr.truncated || cutSnapshotHoldsSince(pr, thread.lastReadAt!), `${key}: bot-only quiet read on a snapshot cut off after the read`);
+        ensure(!pr.truncated || cutSnapshotHoldsSince(pr, thread.lastReadAt), `${key}: bot-only quiet read on a snapshot cut off after the read`);
         ensure(humanNews.length === 0, `${key}: bot-only quiet read with human news ${humanNews.map((event) => event.id).join(', ')}`);
       }
       if (touched.kind === 'mark') {
@@ -167,7 +167,7 @@ export const quietReadsNeverHideAsks: Invariant = {
         ensure(humanNews.length === 0, `${key}: judged quiet read with human news ${humanNews.map((event) => event.id).join(', ')}`);
         const since = lastLooked(thread, pr, board.viewer)!;
         const unjudged = events.filter(
-          (event) => event.at > since && !isViewerLogin(board.viewer, event.actor) && !isAutomationEvent(pr, board.viewer, event) && !settledWithoutAgent(event),
+          (event) => event.at > since && !isViewerLogin(board.viewer, event.actor) && !isQuietReadAutomation(pr, board.viewer, event) && !settledWithoutAgent(event),
         );
         ensure(unjudged.length === 0, `${key}: judged quiet read with activity the agent did not judge quiet: ${unjudged.map((event) => event.id).join(', ')}`);
       }
@@ -177,7 +177,7 @@ export const quietReadsNeverHideAsks: Invariant = {
         const requestAt = latestViewerRequestAt(pr, board.viewer, events)!;
         ensure(!pr.truncated || cutSnapshotHoldsSince(pr, requestAt), `${key}: request-gone quiet read on a snapshot cut off after the request`);
         const unjudged = events.filter(
-          (event) => event.at > requestAt && !isViewerLogin(board.viewer, event.actor) && !isAutomationEvent(pr, board.viewer, event) && !settledWithoutAgent(event),
+          (event) => event.at > requestAt && !isViewerLogin(board.viewer, event.actor) && !isQuietReadAutomation(pr, board.viewer, event) && !settledWithoutAgent(event),
         );
         ensure(unjudged.length === 0, `${key}: request-gone quiet read with activity the agent did not judge quiet: ${unjudged.map((event) => event.id).join(', ')}`);
       }

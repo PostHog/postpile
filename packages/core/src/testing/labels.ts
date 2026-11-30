@@ -274,12 +274,25 @@ function editLabels(pr: Pr, events: PrEvent[]): string[] {
   return labels;
 }
 
-/** The own-PR and new-move branches of the quiet reads: cleared with only bot noise on an own open PR (a bot review too, since 2026-10-01), cleared with a move that stood before. */
+/** The own-PR and new-move branches of the quiet reads: cleared with only bot noise on an own open PR (a bot review too, since 2026-10-01), cleared with a move that stood before, and the own-PR bot noise of 2026-11-30 (never read, a bot team request, a bot changes request). */
 function ownPrQuietLabels(board: PropertyBoard, key: PrKey, pr: Pr, quiet: QuietReadCheck, judged: JudgedReadCheck): string[] {
   const labels: string[] = [];
   const ownOpen = pr.state === 'OPEN' && specOwners(pr).some((owner) => sameLogin(owner, board.viewer.login));
   if (ownOpen && quiet.kind === 'mark') {
     labels.push('shape:own open PR cleared with bot noise');
+  }
+  if (quiet.kind === 'mark' && quiet.neverRead) {
+    labels.push('shape:never-read own PR cleared with bot noise');
+  }
+  const owns = specOwners(pr).some((owner) => sameLogin(owner, board.viewer.login));
+  const botTeamRequest = pr.timeline.some(
+    (item) => item.kind === 'review_requested' && isAutomationLogin(item.actor) && board.viewer.teams.some((team) => sameLogin(team, item.subject ?? '')),
+  );
+  if (owns && botTeamRequest) {
+    labels.push('shape:bot team request on own PR');
+  }
+  if (owns && pr.reviews.some((review) => review.state === 'CHANGES_REQUESTED' && isAutomationLogin(review.author))) {
+    labels.push('shape:bot changes request on own PR');
   }
   const events = board.events.get(key) ?? [];
   const lastReadAt = board.threads.get(key)?.lastReadAt ?? null;
@@ -496,6 +509,9 @@ export const REQUIRED_LABELS: readonly string[] = [
   'edit:person mentions you',
   'touched-read:acted_without_seeing',
   'shape:own open PR cleared with bot noise',
+  'shape:never-read own PR cleared with bot noise',
+  'shape:bot team request on own PR',
+  'shape:bot changes request on own PR',
   'shape:cleared with a move that stood before',
   'shape:new move since the read',
   'shape:done by acting after reading',
