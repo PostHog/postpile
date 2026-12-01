@@ -18,6 +18,7 @@ import {
   isApprovedByViewer,
   isPersonalRequest,
   newestVerdictBy,
+  pendingReviewersHardFirst,
   requestedTeam,
   requestsOfViewer,
   reviewAsk,
@@ -69,11 +70,20 @@ interface TurnFields {
    */
   lead?: string;
   /**
+   * them: how the sentence names `who` when that differs from the login or
+   * team: a hard code owner team of the repo's own org by its slug,
+   * "team-security" for "acme/team-security", so "(CODEOWNERS)" fits on
+   * the footer (2026-12-01). Faces and links keep reading `who`. Absent
+   * means `who` as is.
+   */
+  whoName?: string;
+  /**
    * you, move review only: a person chose the viewer (`reviewAsk` picked or
-   * pulled in), so the topic column can put it ahead of routed reviews.
+   * pulled in), or the team request blocks the merge (code_owner,
+   * 2026-12-01), so the topic column can put it ahead of routed reviews.
    * Absent on every other turn.
    */
-  reviewAsk?: 'picked' | 'pulled_in';
+  reviewAsk?: 'picked' | 'pulled_in' | 'code_owner';
   /**
    * you, move reply only: the ask is a team mention, which asks only until
    * it is read (`isUnansweredAsk`), and nothing else waits on the viewer
@@ -151,10 +161,28 @@ function them(ctx: PrContext, who: string, what: string): WhoseTurn {
   return { kind: 'them', who, what: `${what}${ctx.where}`, prKey: ctx.pr.key };
 }
 
-/** Own PR waiting on reviewers: "Waiting on sol and 1 more". */
-function waitingOn(ctx: PrContext, who: string, more: number): WhoseTurn {
-  const rest = [more > 0 ? `and ${more} more` : '', ctx.where.trim()].filter((part) => part !== '').join(' ');
-  return { kind: 'them', who, what: rest, prKey: ctx.pr.key, lead: 'Waiting on' };
+/** Marks a hard code owner reviewer next to its name (2026-12-01). */
+const CODE_OWNERS_MARK = '(CODEOWNERS)';
+
+/**
+ * A hard code owner as the footer names it: a team of the repo's own org by
+ * its slug ("acme/team-security" on acme/app -> "team-security"), like the
+ * chip; a user or another org's team as is.
+ */
+function codeOwnerName(reviewer: string, repo: string): string {
+  const [org, slug] = reviewer.split('/');
+  const owner = repo.split('/')[0] ?? '';
+  return slug !== undefined && org !== undefined && sameLogin(org, owner) ? slug : reviewer;
+}
+
+/**
+ * Own PR waiting on reviewers: "Waiting on sol and 1 more"; a hard code
+ * owner first and marked: "Waiting on team-security (CODEOWNERS) and 1 more".
+ */
+function waitingOn(ctx: PrContext, who: string, more: number, codeOwners: boolean): WhoseTurn {
+  const rest = [codeOwners ? CODE_OWNERS_MARK : '', more > 0 ? `and ${more} more` : '', ctx.where.trim()].filter((part) => part !== '').join(' ');
+  const turn: WhoseTurn = { kind: 'them', who, what: rest, prKey: ctx.pr.key, lead: 'Waiting on' };
+  return codeOwners ? { ...turn, whoName: codeOwnerName(who, ctx.pr.ref.repo) } : turn;
 }
 
 /** Own PR in the merge queue: waits on no person, so no `who`. */
@@ -196,7 +224,14 @@ function blockedTurn(viewer: Viewer, blocker: StackBlocker): WhoseTurn {
     case 're_review':
       return mine ? yours('re_review', `Re-review ${number}`) : blocked(hold.who, `to re-review ${number}`);
     case 'review':
-      return mine ? yours('review', `Review ${number}`) : blocked(hold.who, `${hold.more > 0 ? `and ${hold.more} more ` : ''}to review ${number}`);
+      if (mine) {
+        return yours('review', `Review ${number}`);
+      }
+      if (hold.codeOwners) {
+        const what = `${CODE_OWNERS_MARK} ${hold.more > 0 ? `and ${hold.more} more ` : ''}to review ${number}`;
+        return { ...blocked(hold.who, what), whoName: codeOwnerName(hold.who, pr.ref.repo) };
+      }
+      return blocked(hold.who, `${hold.more > 0 ? `and ${hold.more} more ` : ''}to review ${number}`);
     case 'approval':
       return { kind: 'them', who: null, what: `${BLOCKED_LEAD} ${number} needs an approving review`, prKey: pr.key };
   }
@@ -368,11 +403,15 @@ function reviewText(ctx: PrContext, ask: ReviewRequest, verb: 'Review' | 'Re-rev
  * The review move. A person who chose the viewer is named first: "alice
  * picked you to review" (the owner), "ben pulled you in to review" (anyone
  * else). A routed request keeps "Review, ada asked" or "Review for
- * team-devex" (2026-10-29, `reviewAsk`).
+ * team-devex" (2026-10-29, `reviewAsk`). A hard code owner request keeps
+ * its words and carries `reviewAsk` code_owner for the order (2026-12-01).
  */
 function reviewTurn(ctx: PrContext, ask: ReviewRequest): WhoseTurn {
   const chosen = reviewAsk(ctx.pr, ctx.viewer);
   const by = reviewChooser(ctx.pr, ctx.viewer);
+  if (chosen === 'code_owner') {
+    return { ...youSince(ctx, 'review', reviewText(ctx, ask, 'Review'), requestedAt(ctx)), reviewAsk: chosen };
+  }
   if (by === null || (chosen !== 'picked' && chosen !== 'pulled_in')) {
     return youSince(ctx, 'review', reviewText(ctx, ask, 'Review'), requestedAt(ctx));
   }
@@ -444,10 +483,10 @@ function ownPrTurn(ctx: PrContext): WhoseTurn {
   if (changes) {
     return youSince(ctx, 'address_changes', `Address ${changes.by}'s changes`, changesAt(pr, changes.by));
   }
-  // Users before teams; the viewer's own team can sit here too (CODEOWNERS).
-  const reviewers = [...pr.reviewerUsers, ...pr.reviewerTeams];
+  // Users before teams, a hard code owner first; the viewer's own team can sit here too (CODEOWNERS).
+  const { reviewers, firstIsHard } = pendingReviewersHardFirst(pr);
   if (reviewers.length > 0) {
-    return waitingOn(ctx, reviewers[0]!, reviewers.length - 1);
+    return waitingOn(ctx, reviewers[0]!, reviewers.length - 1, firstIsHard);
   }
   if (!pr.isDraft && pr.reviewDecision === 'APPROVED') {
     // A layer lands only on top of the layers below it: one of them held back holds this one too.

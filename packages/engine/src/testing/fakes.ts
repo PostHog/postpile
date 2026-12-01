@@ -30,6 +30,7 @@ import type {
   NotificationConditions,
   NotificationsResult,
   TeamMembersResult,
+  BranchRulesResult,
   ThreadsSinceResult,
   FoundRef,
   ScoutFilesRead,
@@ -359,6 +360,26 @@ export class FakeReader implements GitHubReader {
   async codeOwnersFiles(repos: string[]): Promise<Map<string, CodeOwnersFile | null>> {
     this.codeOwnersCalls.push(repos);
     return new Map(repos.map((repo) => [repo, this.codeOwners.get(repo) ?? null]));
+  }
+
+  /** Whether a base branch requires code owner review, by "repo:branch" (repo lower case); a branch missing here has no rules. */
+  branchRuleAnswers = new Map<string, boolean | null>();
+  /** Every branchRules call as "repo:branch etag". */
+  branchRulesCalls: string[] = [];
+
+  /** Set to make branchRules throw (a rate limit, say). */
+  branchRulesError: Error | null = null;
+
+  async branchRules(repo: string, branch: string, etag: string | null): Promise<BranchRulesResult> {
+    this.branchRulesCalls.push(`${repo}:${branch} ${etag ?? '-'}`);
+    if (this.branchRulesError) {
+      throw this.branchRulesError;
+    }
+    if (etag !== null) {
+      return { notModified: true };
+    }
+    const key = `${repo}:${branch}`;
+    return { notModified: false, requiresCodeOwnerReview: this.branchRuleAnswers.get(key) ?? false, etag: `W/"${key}"` };
   }
 
   /** Member counts for teamSizes; a team missing here has an unknown size. */

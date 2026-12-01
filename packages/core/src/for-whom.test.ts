@@ -5,6 +5,14 @@ import { makeComment, makePr, makeReview, makeTimelineItem, viewer } from './fix
 const other = makePr({ author: 'rowan' });
 
 describe('forWhom', () => {
+  it('marks a hard code owner team request as CODEOWNERS, sea or neutral as the team is', () => {
+    const hard = makePr({ author: 'rowan', reviewerTeams: ['acme/team-platform'], codeOwnerReviewers: ['acme/team-platform'], baseRequiresCodeOwnerReview: true });
+    expect(forWhom('RT', hard, viewer)).toEqual({ kind: 'team', team: 'team-platform', codeOwners: true });
+    const routing = { ...viewer, homeTeams: [] };
+    expect(forWhom('RT', hard, routing)).toEqual({ kind: 'routing', team: 'team-platform', codeOwners: true });
+    expect(forWhom('RT', { ...hard, baseRequiresCodeOwnerReview: false }, viewer)).toEqual({ kind: 'team', team: 'team-platform' });
+  });
+
   it('says "for you" when the viewer is asked or addressed', () => {
     expect(forWhom('RV', other, viewer)).toEqual({ kind: 'you' });
     expect(forWhom('@', other, viewer)).toEqual({ kind: 'you' });
@@ -52,5 +60,29 @@ describe('tileForWhom', () => {
     expect(tileForWhom([{ kind: 'own' }, team])).toEqual(team);
     expect(tileForWhom([{ kind: 'none' }, { kind: 'own' }])).toEqual({ kind: 'own' });
     expect(tileForWhom([])).toEqual({ kind: 'none' });
+  });
+});
+
+describe('forWhom and the CODEOWNERS team', () => {
+  it('marks only the team the chip names: a home team chip next to a routing code owner stays plain sea', () => {
+    const twoTeams = { ...viewer, teams: ['acme/team-platform', 'acme/approvers'], homeTeams: ['acme/team-platform'] };
+    const both = makePr({
+      author: 'rowan',
+      reviewerTeams: ['acme/team-platform', 'acme/approvers'],
+      codeOwnerReviewers: ['acme/approvers'],
+      baseRequiresCodeOwnerReview: true,
+    });
+    expect(forWhom('RT', both, twoTeams)).toEqual({ kind: 'team', team: 'team-platform' });
+    const routingOnly = { ...both, reviewerTeams: ['acme/approvers'] };
+    expect(forWhom('RT', routingOnly, twoTeams)).toEqual({ kind: 'routing', team: 'approvers', codeOwners: true });
+  });
+});
+
+describe('tileForWhom and CODEOWNERS', () => {
+  it('prefers a CODEOWNERS chip over a plain one of the same kind, never over a more aimed kind', () => {
+    const plain = { kind: 'team', team: 'team-platform' } as const;
+    const hard = { kind: 'team', team: 'team-platform', codeOwners: true } as const;
+    expect(tileForWhom([plain, hard])).toEqual(hard);
+    expect(tileForWhom([hard, { kind: 'you' }])).toEqual({ kind: 'you' });
   });
 });

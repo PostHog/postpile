@@ -6,6 +6,18 @@ now".
 
 ## Done
 
+- Hard CODEOWNERS requests (2026-12-01; DESIGN.md "Picked, pulled in or
+  routed" point 5): reader `branchRules` (rulesets endpoint, ETag),
+  engine `BranchRulesKeeper` (meta `branch_rules:<repo>:<branch>`, daily,
+  only bases where CODEOWNERS asked a viewer team or anyone on the
+  viewer's own PR), Board adds
+  `Pr.baseRequiresCodeOwnerReview`; core `isHardCodeOwnerRequest`,
+  `reviewAsk` `code_owner`, `ForWhom.codeOwners`,
+  `pendingReviewersHardFirst` for own PRs and stack holds; renderer
+  `reviewRank` level and the "CODEOWNERS" chip. Fake mode: "Workflow
+  hardening" topic (#1993, #1994). Open: legacy branch protection is not
+  readable without admin (stays not known); `required_reviewers` by team
+  id are not matched (the `asCodeOwner` mark covers them).
 - Several Claude accounts (2026-11-20; DESIGN.md "Claude accounts"):
   discovery over the default login, `~/.claude-*` folders, the app's
   CLAUDE_CONFIG_DIR and config.json's `claudeAccounts`; each agent call
@@ -1935,6 +1947,16 @@ the app meanwhile.
 
 ## Decided
 
+- **Hard CODEOWNERS requests rank and say so** (2026-12-01, owner; DESIGN.md
+  "Picked, pulled in or routed" point 5). A team request is hard when
+  CODEOWNERS (or a ruleset's required reviewers) asked the team and the
+  base branch requires code owner review. Inside a topic's To review tiles
+  hard team requests go ahead of the other routed ones, after personal
+  asks; the chip reads "CODEOWNERS" in the team's tone. On your own PR the
+  footer names a hard code owner first, "Waiting on team-security
+  (CODEOWNERS)", never with a "Blocked:" lead: every review blocks until
+  approval, the useful part is which team is required. Not known is never
+  hard. Why: these block the merge, unlike other routed requests.
 - **Own PRs: only people keep them unread** (2026-11-30, owner; DESIGN.md
   "Handled quietly" › Own PRs: only people keep them unread): on the user's
   own PRs only people's activity keeps a thread unread. A bot asking their

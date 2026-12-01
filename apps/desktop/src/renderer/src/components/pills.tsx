@@ -160,10 +160,21 @@ const FOR_WHOM_SIZES = {
   row: 'h-[17px] px-1.5 text-[10px]',
 };
 
+/** The chip's tooltip: the long reason (`whyTitle`), and for a CODEOWNERS chip which team GitHub waits on. */
+function forWhomTitle(forWhom: ForWhom, code: WhyCode, provenance?: Provenance): string {
+  const reason = whyTitle(code, provenance);
+  if ((forWhom.kind === 'team' || forWhom.kind === 'routing') && forWhom.codeOwners) {
+    return `${reason}: ${forWhom.team} is a required code owner, GitHub needs its approval to merge`;
+  }
+  return reason;
+}
+
 /**
  * "For whom" as words: "For you" (honey), "For team-devex" (sea, a home
- * team), "For approvers" (neutral, a routing team), "Your PR" (neutral). Nothing for everything else. The tooltip keeps the long reason
- * (`whyTitle`). Greyed on done tiles.
+ * team), "For approvers" (neutral, a routing team), "Your PR" (neutral).
+ * "CODEOWNERS" in the team's own tone when the team request blocks the
+ * merge (2026-12-01). Nothing for everything else. The tooltip keeps the
+ * long reason (`forWhomTitle`). Greyed on done tiles.
  */
 export function ForWhomChip(props: { forWhom: ForWhom; code: WhyCode; provenance?: Provenance; greyed?: boolean; size?: keyof typeof FOR_WHOM_SIZES }) {
   const { forWhom } = props;
@@ -173,7 +184,7 @@ export function ForWhomChip(props: { forWhom: ForWhom; code: WhyCode; provenance
   const look = props.greyed ? 'bg-why-done text-muted inset-ring-muted/10' : FOR_WHOM_TONES[forWhom.kind];
   return (
     <span
-      title={whyTitle(props.code, props.provenance)}
+      title={forWhomTitle(forWhom, props.code, props.provenance)}
       className={`flex shrink-0 items-center rounded-full font-[650] whitespace-nowrap inset-ring ${FOR_WHOM_SIZES[props.size ?? 'tile']} ${look}`}
     >
       {forWhomLabel(forWhom)}

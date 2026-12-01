@@ -521,6 +521,17 @@ describe('FakeEngine queues', () => {
     expect(item?.yourMoves.length).toBe(migrations.filter((view) => view.state.kind !== 'done' && view.turn.kind === 'you').length);
   });
 
+  it('shows a hard CODEOWNERS team request and your PR waiting on a required code owner', async () => {
+    const engine = new FakeEngine();
+    const topic = await engine.getTopic('topic-workflow-hardening');
+    const hard = topic?.tiles.find((view) => view.tile.id === 'pr:acme/app#1993');
+    expect(hard?.forWhom).toEqual({ kind: 'team', team: 'team-platform', codeOwners: true });
+    expect(hard?.turn).toMatchObject({ kind: 'you', move: 'review', reviewAsk: 'code_owner' });
+    const own = topic?.tiles.find((view) => view.tile.id === 'pr:acme/app#1994');
+    expect(own?.forWhom).toEqual({ kind: 'own' });
+    expect(own?.turn).toMatchObject({ kind: 'them', who: 'acme/team-security', whoName: 'team-security', what: '(CODEOWNERS) and 1 more', lead: 'Waiting on' });
+  });
+
   it('shows the merge queue samples: every step, a failure, and a PR merged through it', async () => {
     const engine = new FakeEngine();
     const runners = await engine.getTopic('topic-runner-images');

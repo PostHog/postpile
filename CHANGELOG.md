@@ -2,6 +2,12 @@
 
 Notable changes per release. Versions follow semver. PostPile is alpha software: each release counts the minor version up (0.2.0, 0.3.0), quick fixes bump the patch (0.2.1). The first build was 0.1.0-alpha.0; later versions drop the `-alpha` suffix.
 
+## Unreleased
+
+### Added
+
+- Team reviews GitHub requires before a merge now stand out. When CODEOWNERS asks one of your teams on a branch that requires code owner review, the tile's chip reads "CODEOWNERS" and the tile sorts ahead of other team requests in To review, after reviews asked of you. On your own PR, the footer names the required code owner first: "Waiting on team-security (CODEOWNERS)".
+
 ## 0.33.0 (2026-11-30)
 
 ### Fixed

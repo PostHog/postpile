@@ -1194,13 +1194,67 @@ readable while the request is pending).
    again".
 3. *Order.* Only inside a topic's To review tiles (`reviewRank` in the
    renderer, from `WhoseTurn.reviewAsk`): reviews a person chose you for
-   first, then other "For you" reviews, then routed team requests, a
+   first, then other "For you" reviews, then hard code owner team requests
+   (2026-12-01, point 5), then the other routed team requests, a
    stamphog decline first at each level. The sidebar's topic order, the
    sections, tiers, loudness, pings and whose turn's urgency do not change.
 4. *Storage.* The reader asks `asCodeOwner` on the PR's pending
    `reviewRequests` and keeps the names it marks in `Pr.codeOwnerReviewers`
    (store column `pr.code_owner_reviewers`, migration 042, NULL for PRs
    stored before it, read back as not known).
+5. *Hard code owner requests* (2026-12-01). Most routed team requests can
+   wait, but some block the merge: GitHub will not let the PR merge until
+   that team approves. Those rank ahead of the other routed requests and
+   say so on the chip.
+   - *Hard* = both: the team is in `Pr.codeOwnerReviewers` (GitHub marks a
+     ruleset's `required_reviewers` as code owner too, so a security team
+     required on file patterns counts), and the base branch requires code
+     owner review (`Pr.baseRequiresCodeOwnerReview`). Not known counts as
+     not hard: no chip, no rank change.
+   - *Which team.* The team the request is answered for (`requestedTeam`,
+     the team the chip names) has to be the code owner. A home team asked
+     next to a routing code owner team keeps its plain sea chip and rank;
+     the chip never marks a team GitHub does not require.
+   - *Class.* `reviewAsk` answers `code_owner` for the viewer's routed team
+     request (`reviewRequest` = `team`) when `isHardCodeOwnerRequest` holds;
+     whose turn carries it as `WhoseTurn.reviewAsk` (words stay "Review
+     for team-devex"). A team request on a teammate's PR is "For you"
+     already and stays there; a taken one is not hard.
+   - *Order* (rule 3): chosen reviews, then other "For you" reviews, then
+     hard code owner team requests, then the other routed ones, a stamphog
+     decline first at each level. Sidebar, sections, tiers, loudness, pings
+     and urgency do not change.
+   - *Chip.* "CODEOWNERS" (GitHub's file name) instead of "For team-devex",
+     sea and band kept for a home team, neutral for a routing team: it is
+     still the team's ask (see "Tile faces" › For whom).
+   - *Your own PR.* The footer names a pending hard code owner first, any
+     user or team, not only the viewer's: "Waiting on team-security
+     (CODEOWNERS) and 1 more". A stack layer it holds reads "Blocked:
+     team-security (CODEOWNERS) to review #12". A team of the repo's own
+     org goes by its slug, like the chip, so the mark fits on the footer
+     (`WhoseTurn.whoName`; the face still reads the full `who`); a user or
+     another org's team keeps its full name. Other footers keep the full
+     name. The "Your PR" chip stays.
+   - *Branch rules.* `GET /repos/{owner}/{repo}/rules/branches/{branch}`
+     (any reader may call it): a `pull_request` rule with
+     `parameters.require_code_owner_review: true`. Legacy branch
+     protection is not read: REST needs admin, and GraphQL's
+     `baseRef.branchProtectionRule` answers null to readers even on a
+     protected branch (checked 2026-12-01), so a repo on legacy protection
+     only stays not known. `required_reviewers` name teams by numeric id,
+     which the viewer's teams do not carry; the `asCodeOwner` mark covers
+     them instead.
+   - *Cache.* `BranchRulesKeeper` (engine) reads only the base branches of
+     open PRs where CODEOWNERS asked one of the viewer's teams, or asked
+     anyone on the viewer's own PR (`isPrOwner`, for the footer), at most
+     once a day each, with the previous ETag (a 304 keeps the answer). It
+     keeps `{fetchedAt, etag, requiresCodeOwnerReview}` in `meta` under
+     `branch_rules:<repo>:<branch>`; no table. The Board adds
+     `baseRequiresCodeOwnerReview` to those PRs when it loads them; the PR
+     snapshot never stores it. A failed read is logged, never a sync
+     error. Only a 404 or a 403 without a rate-limit sign is stored as not
+     known; a rate limit (429, or a 403 that says so) throws, so the
+     cached answer and its `fetchedAt` stay and the next sync asks again.
 
 ## Scouts (2026-10-29)
 
@@ -3591,7 +3645,9 @@ The rules (core `stack-readiness.ts`, used by `whose-turn.ts`):
 - **Words**: someone else's part is a `them` turn with the lead
   "Blocked:", "Blocked: team-security to review #12", "Blocked: ada to
   address carol's changes on #12", "Blocked: ada to mark #12 ready for
-  review". Your own part is your move: "Address ada's changes on #12"
+  review". A hard code owner holding the layer goes first and is marked:
+  "Blocked: team-security (CODEOWNERS) to review #12" (2026-12-01). Your
+  own part is your move: "Address ada's changes on #12"
   (`address_changes`), "Mark #12 ready for review" or "Re-submit #12 to the
   merge queue" (`merge`), "Review #12" or "Re-review #12". Without a
   person: "Blocked: #12 needs an approving review" (no face, like the
@@ -4884,7 +4940,11 @@ band), the slug from the pending team request, else the timeline request,
 else a team mention, home teams first at each step. For a routing team
 the chip says the same words in the neutral style and there is no band
 (`ForWhom` kind `routing`, 2026-09-30): sea means "your team", and a
-routing team is not. AU, and any PR the viewer wrote even with a CODEOWNERS
+routing team is not. A hard code owner team request (2026-12-01, see
+"Picked, pulled in or routed") reads "CODEOWNERS" instead of "For <team
+slug>", in the same tone and band as the team's chip (`ForWhom.codeOwners`);
+the tooltip names the team. A tile takes a CODEOWNERS chip over a plain one
+of the same kind. AU, and any PR the viewer wrote even with a CODEOWNERS
 team request on it -> "Your PR" (neutral chip, neutral grey band). CM, FW,
 ST -> no chip, no band. A PR whose author addressed your changes (see
 whose turn) is "For you" whatever its code. A tile takes the most aimed of
@@ -5078,7 +5138,12 @@ the move became the viewer's (see "Waiting on you for days"). No CI move: `fix_c
    - them: the first pending reviewer, user before team, shown as "Waiting
      on sol" (`WhoseTurn.lead`), "and N more" when several are asked. Your
      own team asked by CODEOWNERS counts as a reviewer here, never as a
-     review for you.
+     review for you. A hard code owner goes first and carries
+     the mark: "Waiting on team-security (CODEOWNERS) and 1 more"
+     (2026-12-01, `pendingReviewersHardFirst`, see "Picked, pulled in or
+     routed"). No "Blocked:" lead for it: every review holds the merge
+     until the PR is approved, so the useful part is which team GitHub
+     requires.
    - you: approved and not a draft ("Merge, it is approved"), unless a
      stack layer it lands with holds it back; then the move names that
      layer ("Blocked: team-security to review #12", see "Stacks land

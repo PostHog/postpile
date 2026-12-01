@@ -14,6 +14,7 @@ import {
 import { GitHubHttp, graphqlFailure, type FetchFn, type GraphQLResult } from './http.ts';
 import { isoTime, toBranchPr, toPr } from './normalize.ts';
 import { fillCappedLists } from './cap-fill.ts';
+import { readBranchRules } from './branch-rules.ts';
 import { readPrDiff, type PrDiffRead } from './pr-diff.ts';
 import { buildCodeOwnersQuery, CODE_OWNERS_BATCH_SIZE, codeOwnersFiles, type CodeOwnersFile, type RawCodeOwnersResponse } from './code-owners.ts';
 import { buildFoundQuery, foundRefs, type FoundRef, type RawFoundResponse } from './found.ts';
@@ -38,6 +39,7 @@ import {
   UPDATED_AT_BATCH_SIZE,
   type BranchLookup,
   type BranchPr,
+  type BranchRulesResult,
   type CapFill,
   type GitHubReader,
   type NotificationConditions,
@@ -301,6 +303,10 @@ export class GitHubClient implements GitHubReader {
       }
     }
     return result;
+  }
+
+  branchRules(repo: string, branch: string, etag: string | null): Promise<BranchRulesResult> {
+    return readBranchRules(this.http, repo, branch, etag);
   }
 
   /** Partial data (an org behind SAML) is used as is, like the viewer's teams. */

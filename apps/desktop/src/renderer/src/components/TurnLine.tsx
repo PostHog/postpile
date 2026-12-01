@@ -48,7 +48,7 @@ export function TurnLine(props: { turn: WhoseTurn; greyed?: boolean; besideButto
         <Avatar login={turn.who} />
         <span className="truncate">
           {turn.lead && `${turn.lead} `}
-          <span className="font-[650]">{turn.who}</span>
+          <span className="font-[650]">{turn.whoName ?? turn.who}</span>
           {turn.what && ` ${turn.what}`}
         </span>
       </span>

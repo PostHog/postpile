@@ -4,7 +4,7 @@
 import { changesAnswered } from './changes-answered.ts';
 import { isOwnTeam } from './mentions.ts';
 import { isPrOwner } from './pr-owners.ts';
-import { requestedTeam, reviewRequest } from './review-request.ts';
+import { isHardCodeOwnerRequest, requestedTeam, reviewRequest } from './review-request.ts';
 import { teamMentions } from './team-mentions.ts';
 import { isRoutingTeam, teamsHomeFirst } from './team-roles.ts';
 import type { Pr, Viewer } from './types.ts';
@@ -19,8 +19,16 @@ import type { WhyCode } from './why-here.ts';
  * (2026-09-30): neutral chip, no band, since sea means "your team".
  * own: the viewer wrote it (AU) or owns it (`prOwners`: a bot's PR assigned
  * to them). none: everything else, no chip, no band.
+ * codeOwners on team and routing: the team request is a hard code owner
+ * request (`isHardCodeOwnerRequest`): GitHub blocks the merge until the team
+ * approves, and the chip reads "CODEOWNERS" (2026-12-01).
  */
-export type ForWhom = { kind: 'you' } | { kind: 'team'; team: string } | { kind: 'routing'; team: string } | { kind: 'own' } | { kind: 'none' };
+export type ForWhom =
+  | { kind: 'you' }
+  | { kind: 'team'; team: string; codeOwners?: true }
+  | { kind: 'routing'; team: string; codeOwners?: true }
+  | { kind: 'own' }
+  | { kind: 'none' };
 
 const RANK: Record<ForWhom['kind'], number> = { you: 0, team: 1, routing: 2, own: 3, none: 4 };
 
@@ -66,14 +74,17 @@ function teamOf(pr: Pr | null, viewer: Viewer | null): string | null {
   return teams[0] ?? null;
 }
 
-/** The team chip: sea for a home team, neutral for a routing team. */
+/** The team chip: sea for a home team, neutral for a routing team, marked when the request is a hard code owner one. */
 function teamChip(pr: Pr | null, viewer: Viewer | null): ForWhom {
   const team = teamOf(pr, viewer);
   if (team === null) {
     return { kind: 'team', team: 'your team' };
   }
-  const routing = viewer !== null && isRoutingTeam(team, viewer);
-  return routing ? { kind: 'routing', team: shortTeam(team) } : { kind: 'team', team: shortTeam(team) };
+  const kind = viewer !== null && isRoutingTeam(team, viewer) ? 'routing' : 'team';
+  if (pr !== null && viewer !== null && isHardCodeOwnerRequest(pr, viewer)) {
+    return { kind, team: shortTeam(team), codeOwners: true };
+  }
+  return { kind, team: shortTeam(team) };
 }
 
 /**
@@ -105,11 +116,21 @@ export function forWhom(code: WhyCode, pr: Pr | null, viewer: Viewer | null): Fo
   }
 }
 
-/** The tile's: the most aimed among its PRs (you, then team, then routing, then own). None for an empty list. */
+/** A hard code owner team chip (`codeOwners`). */
+function isCodeOwnersChip(chip: ForWhom): boolean {
+  return (chip.kind === 'team' || chip.kind === 'routing') && chip.codeOwners === true;
+}
+
+/**
+ * The tile's: the most aimed among its PRs (you, then team, then routing,
+ * then own); between two chips of the same kind a CODEOWNERS one wins.
+ * None for an empty list.
+ */
 export function tileForWhom(prs: ForWhom[]): ForWhom {
   let best: ForWhom = { kind: 'none' };
   for (const entry of prs) {
-    if (RANK[entry.kind] < RANK[best.kind]) {
+    const sameKindButHard = entry.kind === best.kind && isCodeOwnersChip(entry) && !isCodeOwnersChip(best);
+    if (RANK[entry.kind] < RANK[best.kind] || sameKindButHard) {
       best = entry;
     }
   }

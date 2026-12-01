@@ -105,6 +105,8 @@ export interface SamplePrInput {
   requestedBy?: string;
   /** Pending requests CODEOWNERS made (`Pr.codeOwnerReviewers`); none by default. */
   codeOwners?: string[];
+  /** The base branch requires code owner review (`Pr.baseRequiresCodeOwnerReview`); not known by default. */
+  requiresCodeOwnerReview?: boolean;
 }
 
 /** Like GitHub with a review rule: a standing change request wins, then any approval. */
@@ -211,6 +213,7 @@ export function samplePr(clock: SampleClock, input: SamplePrInput): FullPr {
     reviewerUsers: input.reviewerUsers ?? [],
     reviewerTeams: input.reviewerTeams ?? [],
     codeOwnerReviewers: input.codeOwners ?? [],
+    ...(input.requiresCodeOwnerReview === undefined ? {} : { baseRequiresCodeOwnerReview: input.requiresCodeOwnerReview }),
     reviews,
     commits: (input.commits ?? []).map((commit) => ({
       oid: commit.oid,

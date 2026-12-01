@@ -615,6 +615,19 @@ function chipTeam(pr: Pr, viewer: Viewer): string | null {
 }
 
 /**
+ * A routed team request GitHub needs answered to merge (DESIGN "Picked,
+ * pulled in or routed", 2026-12-01): the base branch requires code owner
+ * review and the team the request is for (the chip's) was asked as code owner.
+ */
+function hardCodeOwnerAsk(pr: Pr, viewer: Viewer): boolean {
+  if (pr.baseRequiresCodeOwnerReview !== true || pendingRequest(pr, viewer) !== 'team') {
+    return false;
+  }
+  const team = pendingRequestTeam(pr, viewer);
+  return team !== null && (pr.codeOwnerReviewers ?? []).some((name) => sameLogin(name, team));
+}
+
+/**
  * The for-whom chip of one PR (DESIGN "Tile faces", "Team roles"): "Your
  * PR" on one the viewer owns or was notified about as its author; "For
  * you" when the owner answered their changes, a home team request on a
@@ -640,14 +653,16 @@ export function expectedForWhom(why: WhyCode, pr: Pr, viewer: Viewer): ForWhom {
     return { kind: 'team', team: 'your team' };
   }
   const slug = team.split('/').pop()!;
-  return isRoutingTeam(viewer, team) ? { kind: 'routing', team: slug } : { kind: 'team', team: slug };
+  const kind = isRoutingTeam(viewer, team) ? 'routing' : 'team';
+  return hardCodeOwnerAsk(pr, viewer) ? { kind, team: slug, codeOwners: true } : { kind, team: slug };
 }
 
-/** The tile's chip: the most aimed of its PRs' chips (you, a home team, a routing team, own), the first on a tie. */
+/** The tile's chip: the most aimed of its PRs' chips (you, a home team, a routing team, own), a CODEOWNERS one first on a tie, else the first. */
 export function expectedTileForWhom(chips: ForWhom[]): ForWhom {
   const order: ForWhom['kind'][] = ['you', 'team', 'routing', 'own'];
   for (const kind of order) {
-    const chip = chips.find((candidate) => candidate.kind === kind);
+    const ofKind = chips.filter((candidate) => candidate.kind === kind);
+    const chip = ofKind.find((candidate) => 'codeOwners' in candidate && candidate.codeOwners === true) ?? ofKind[0];
     if (chip) {
       return chip;
     }

@@ -13,14 +13,18 @@ const WHY_LABELS: Record<WhyCode, string> = {
   ST: 'Pulled in as stack context',
 };
 
-/** The chip's words: "For you", "For team-devex", "Your PR"; empty for none. */
+/**
+ * The chip's words: "For you", "For team-devex", "Your PR"; "CODEOWNERS"
+ * for a team request GitHub needs answered to merge (2026-12-01); empty
+ * for none.
+ */
 export function forWhomLabel(forWhom: ForWhom): string {
   switch (forWhom.kind) {
     case 'you':
       return 'For you';
     case 'team':
     case 'routing':
-      return `For ${forWhom.team}`;
+      return forWhom.codeOwners ? 'CODEOWNERS' : `For ${forWhom.team}`;
     case 'own':
       return 'Your PR';
     case 'none':
@@ -64,7 +68,7 @@ export function turnTitle(turn: WhoseTurn): string {
     return turn.what;
   }
   if (turn.kind === 'them' && turn.lead) {
-    return [turn.lead, turn.who, turn.what].filter((part) => part).join(' ');
+    return [turn.lead, turn.whoName ?? turn.who, turn.what].filter((part) => part).join(' ');
   }
   if (turn.kind === 'them') {
     return `Waiting on ${turn.who}: ${turn.who} ${turn.what}`;

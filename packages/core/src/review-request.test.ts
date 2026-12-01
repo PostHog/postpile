@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { at, makePr, makeReview, makeTimelineItem, makeUserState, viewer } from './fixtures.ts';
-import { isApprovedByViewer, isPersonalRequest, newestVerdictBy, ownTeamRequests, viewerApproval, reviewAsk, reviewChooser, reviewPending, reviewRequest, teamRequestTakenBy, teamSlug, viewerReviewStand } from './review-request.ts';
+import { isApprovedByViewer, isHardCodeOwnerRequest, isPersonalRequest, newestVerdictBy, ownTeamRequests, viewerApproval, reviewAsk, reviewChooser, reviewPending, reviewRequest, teamRequestTakenBy, teamSlug, viewerReviewStand } from './review-request.ts';
 import type { Viewer } from './types.ts';
 
 const me = viewer.login;
@@ -206,5 +206,58 @@ describe('reviewAsk', () => {
   it('is routed for a team request and null without any request', () => {
     expect(reviewAsk(makePr({ author: 'alice', reviewerTeams: team, codeOwnerReviewers: [], timeline: [makeTimelineItem({ actor: 'alice', subject: team[0]! })] }), viewer)).toBe('routed');
     expect(reviewAsk(makePr({ author: 'alice', codeOwnerReviewers: [] }), viewer)).toBeNull();
+  });
+});
+
+describe('isHardCodeOwnerRequest', () => {
+  const teamAsk = (extra: Partial<Parameters<typeof makePr>[0]> = {}) =>
+    makePr({ author: 'alice', reviewerTeams: team, codeOwnerReviewers: team, baseRequiresCodeOwnerReview: true, ...extra });
+
+  it('is hard when the team was asked as code owner and the branch requires code owner review', () => {
+    expect(isHardCodeOwnerRequest(teamAsk(), withTeam)).toBe(true);
+    expect(reviewAsk(teamAsk(), withTeam)).toBe('code_owner');
+  });
+
+  it('is not hard when the branch does not require code owner review', () => {
+    expect(isHardCodeOwnerRequest(teamAsk({ baseRequiresCodeOwnerReview: false }), withTeam)).toBe(false);
+    expect(reviewAsk(teamAsk({ baseRequiresCodeOwnerReview: false }), withTeam)).toBe('routed');
+  });
+
+  it('is not hard while the branch requirement is unknown', () => {
+    const { baseRequiresCodeOwnerReview: _known, ...unknown } = teamAsk();
+    expect(isHardCodeOwnerRequest(unknown, withTeam)).toBe(false);
+    expect(reviewAsk(unknown, withTeam)).toBe('routed');
+  });
+
+  it('is not hard for a request a bot or an owners file made, not CODEOWNERS', () => {
+    const byBot = teamAsk({ codeOwnerReviewers: [], timeline: [makeTimelineItem({ actor: 'owners-bot[bot]', subject: team[0]! })] });
+    expect(isHardCodeOwnerRequest(byBot, withTeam)).toBe(false);
+    const { codeOwnerReviewers: _codeOwners, ...older } = teamAsk();
+    expect(isHardCodeOwnerRequest(older, withTeam)).toBe(false);
+  });
+
+  it('is not hard once a teammate took it, or on a teammate\'s PR, which is for you already', () => {
+    expect(isHardCodeOwnerRequest(teamAsk({ reviews: [makeReview({ author: 'rowan', state: 'COMMENTED' })] }), withTeam)).toBe(false);
+    expect(isHardCodeOwnerRequest(teamAsk({ author: 'lyra' }), withTeam)).toBe(false);
+  });
+
+  it('leaves a personal request to the person who chose the viewer', () => {
+    const personal = teamAsk({ reviewerUsers: [me], codeOwnerReviewers: team, timeline: [makeTimelineItem({ actor: 'alice', subject: me })] });
+    expect(isHardCodeOwnerRequest(personal, withTeam)).toBe(false);
+    expect(reviewAsk(personal, withTeam)).toBe('picked');
+  });
+
+  it('follows the team the request is for: a home team next to a routing code owner team is not hard', () => {
+    const twoTeams: Viewer = { ...withTeam, teams: ['acme/team-platform', 'acme/approvers'], homeTeams: ['acme/team-platform'] };
+    const pr = teamAsk({ reviewerTeams: ['acme/team-platform', 'acme/approvers'], codeOwnerReviewers: ['acme/approvers'] });
+    expect(isHardCodeOwnerRequest(pr, twoTeams)).toBe(false);
+    expect(reviewAsk(pr, twoTeams)).toBe('routed');
+    // Only the routing team asked: it is the request, and hard.
+    const routingOnly = teamAsk({ reviewerTeams: ['acme/approvers'], codeOwnerReviewers: ['acme/approvers'] });
+    expect(isHardCodeOwnerRequest(routingOnly, twoTeams)).toBe(true);
+  });
+
+  it('only counts the viewer\'s own teams as code owners', () => {
+    expect(isHardCodeOwnerRequest(teamAsk({ codeOwnerReviewers: ['acme/team-security'] }), withTeam)).toBe(false);
   });
 });

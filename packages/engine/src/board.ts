@@ -34,6 +34,7 @@ import {
 import type { Store } from '@postpile/store';
 import { readHotSet, readStoreShape, threadsByPrKey, type StoreShape } from './hot-set.ts';
 import { loadViewer } from './viewer-meta.ts';
+import { withBranchRules } from './branch-rules.ts';
 
 // PRs the agent has not placed yet; core owns the id so its sidebar order can put Unsorted last.
 export { UNSORTED_TOPIC_ID };
@@ -258,7 +259,7 @@ export class Board {
       store,
       now,
       loadViewer(store),
-      prs,
+      withBranchRules(store, prs),
       threads,
       store.events.listForPrs(keys),
       store.userPrStates.getMany(keys),
