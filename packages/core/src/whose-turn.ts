@@ -70,6 +70,14 @@ interface TurnFields {
    */
   lead?: string;
   /**
+   * them: how the sentence names `who` when that differs from the login or
+   * team: a hard code owner team of the repo's own org by its slug,
+   * "team-security" for "acme/team-security", so "(CODEOWNERS)" fits on
+   * the footer (2026-12-01). Faces and links keep reading `who`. Absent
+   * means `who` as is.
+   */
+  whoName?: string;
+  /**
    * you, move review only: a person chose the viewer (`reviewAsk` picked or
    * pulled in), or the team request blocks the merge (code_owner,
    * 2026-12-01), so the topic column can put it ahead of routed reviews.
@@ -157,12 +165,24 @@ function them(ctx: PrContext, who: string, what: string): WhoseTurn {
 const CODE_OWNERS_MARK = '(CODEOWNERS)';
 
 /**
+ * A hard code owner as the footer names it: a team of the repo's own org by
+ * its slug ("acme/team-security" on acme/app -> "team-security"), like the
+ * chip; a user or another org's team as is.
+ */
+function codeOwnerName(reviewer: string, repo: string): string {
+  const [org, slug] = reviewer.split('/');
+  const owner = repo.split('/')[0] ?? '';
+  return slug !== undefined && org !== undefined && sameLogin(org, owner) ? slug : reviewer;
+}
+
+/**
  * Own PR waiting on reviewers: "Waiting on sol and 1 more"; a hard code
- * owner first and marked: "Waiting on acme/team-security (CODEOWNERS) and 1 more".
+ * owner first and marked: "Waiting on team-security (CODEOWNERS) and 1 more".
  */
 function waitingOn(ctx: PrContext, who: string, more: number, codeOwners: boolean): WhoseTurn {
   const rest = [codeOwners ? CODE_OWNERS_MARK : '', more > 0 ? `and ${more} more` : '', ctx.where.trim()].filter((part) => part !== '').join(' ');
-  return { kind: 'them', who, what: rest, prKey: ctx.pr.key, lead: 'Waiting on' };
+  const turn: WhoseTurn = { kind: 'them', who, what: rest, prKey: ctx.pr.key, lead: 'Waiting on' };
+  return codeOwners ? { ...turn, whoName: codeOwnerName(who, ctx.pr.ref.repo) } : turn;
 }
 
 /** Own PR in the merge queue: waits on no person, so no `who`. */
@@ -204,9 +224,14 @@ function blockedTurn(viewer: Viewer, blocker: StackBlocker): WhoseTurn {
     case 're_review':
       return mine ? yours('re_review', `Re-review ${number}`) : blocked(hold.who, `to re-review ${number}`);
     case 'review':
-      return mine
-        ? yours('review', `Review ${number}`)
-        : blocked(hold.who, `${hold.codeOwners ? `${CODE_OWNERS_MARK} ` : ''}${hold.more > 0 ? `and ${hold.more} more ` : ''}to review ${number}`);
+      if (mine) {
+        return yours('review', `Review ${number}`);
+      }
+      if (hold.codeOwners) {
+        const what = `${CODE_OWNERS_MARK} ${hold.more > 0 ? `and ${hold.more} more ` : ''}to review ${number}`;
+        return { ...blocked(hold.who, what), whoName: codeOwnerName(hold.who, pr.ref.repo) };
+      }
+      return blocked(hold.who, `${hold.more > 0 ? `and ${hold.more} more ` : ''}to review ${number}`);
     case 'approval':
       return { kind: 'them', who: null, what: `${BLOCKED_LEAD} ${number} needs an approving review`, prKey: pr.key };
   }

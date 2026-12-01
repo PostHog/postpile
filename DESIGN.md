@@ -1224,10 +1224,13 @@ readable while the request is pending).
      sea and band kept for a home team, neutral for a routing team: it is
      still the team's ask (see "Tile faces" › For whom).
    - *Your own PR.* The footer names a pending hard code owner first, any
-     user or team, not only the viewer's: "Waiting on acme/team-security
+     user or team, not only the viewer's: "Waiting on team-security
      (CODEOWNERS) and 1 more". A stack layer it holds reads "Blocked:
-     acme/team-security (CODEOWNERS) to review #12". The "Your PR" chip
-     stays.
+     team-security (CODEOWNERS) to review #12". A team of the repo's own
+     org goes by its slug, like the chip, so the mark fits on the footer
+     (`WhoseTurn.whoName`; the face still reads the full `who`); a user or
+     another org's team keeps its full name. Other footers keep the full
+     name. The "Your PR" chip stays.
    - *Branch rules.* `GET /repos/{owner}/{repo}/rules/branches/{branch}`
      (any reader may call it): a `pull_request` rule with
      `parameters.require_code_owner_review: true`. Legacy branch
@@ -1238,7 +1241,8 @@ readable while the request is pending).
      which the viewer's teams do not carry; the `asCodeOwner` mark covers
      them instead.
    - *Cache.* `BranchRulesKeeper` (engine) reads only the base branches of
-     open PRs where CODEOWNERS asked one of the viewer's teams, at most
+     open PRs where CODEOWNERS asked one of the viewer's teams, or asked
+     anyone on the viewer's own PR (`isPrOwner`, for the footer), at most
      once a day each, with the previous ETag (a 304 keeps the answer). It
      keeps `{fetchedAt, etag, requiresCodeOwnerReview}` in `meta` under
      `branch_rules:<repo>:<branch>`; no table. The Board adds
@@ -5129,7 +5133,7 @@ the move became the viewer's (see "Waiting on you for days"). No CI move: `fix_c
      on sol" (`WhoseTurn.lead`), "and N more" when several are asked. Your
      own team asked by CODEOWNERS counts as a reviewer here, never as a
      review for you. A hard code owner goes first and carries
-     the mark: "Waiting on acme/team-security (CODEOWNERS) and 1 more"
+     the mark: "Waiting on team-security (CODEOWNERS) and 1 more"
      (2026-12-01, `pendingReviewersHardFirst`, see "Picked, pulled in or
      routed"). No "Blocked:" lead for it: every review holds the merge
      until the PR is approved, so the useful part is which team GitHub

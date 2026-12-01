@@ -68,7 +68,7 @@ export function turnTitle(turn: WhoseTurn): string {
     return turn.what;
   }
   if (turn.kind === 'them' && turn.lead) {
-    return [turn.lead, turn.who, turn.what].filter((part) => part).join(' ');
+    return [turn.lead, turn.whoName ?? turn.who, turn.what].filter((part) => part).join(' ');
   }
   if (turn.kind === 'them') {
     return `Waiting on ${turn.who}: ${turn.who} ${turn.what}`;

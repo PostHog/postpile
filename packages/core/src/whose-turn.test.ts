@@ -312,8 +312,14 @@ describe('whoseTurn: on your own PR', () => {
   it('names a hard code owner first and marks it, without a Blocked lead', () => {
     const security = 'acme/team-security';
     const hard = { ...own, reviewerUsers: ['sol'], reviewerTeams: ['acme/team-platform', security], codeOwnerReviewers: [security], baseRequiresCodeOwnerReview: true };
-    expect(single(hard)).toEqual({ kind: 'them', who: security, what: '(CODEOWNERS) and 2 more', prKey: own.key, lead: 'Waiting on' });
-    expect(single({ ...hard, reviewerUsers: [], reviewerTeams: [security] })).toMatchObject({ who: security, what: '(CODEOWNERS)', lead: 'Waiting on' });
+    expect(single(hard)).toEqual({ kind: 'them', who: security, whoName: 'team-security', what: '(CODEOWNERS) and 2 more', prKey: own.key, lead: 'Waiting on' });
+    expect(single({ ...hard, reviewerUsers: [], reviewerTeams: [security] })).toMatchObject({ who: security, whoName: 'team-security', what: '(CODEOWNERS)', lead: 'Waiting on' });
+    // Another org's team or a user keeps its full name.
+    const otherOrg = { ...hard, reviewerTeams: ['partner/security'], codeOwnerReviewers: ['partner/security'] };
+    expect(single(otherOrg)).toMatchObject({ who: 'partner/security', whoName: 'partner/security', what: '(CODEOWNERS) and 1 more' });
+    expect(single({ ...hard, reviewerTeams: [], codeOwnerReviewers: ['sol'] })).toMatchObject({ who: 'sol', whoName: 'sol', what: '(CODEOWNERS)' });
+    // Not hard: no whoName, the other footers stay as they were.
+    expect(single({ ...hard, baseRequiresCodeOwnerReview: false })).not.toHaveProperty('whoName');
     // Soft branch or unknown: users first as before.
     expect(single({ ...hard, baseRequiresCodeOwnerReview: false })).toMatchObject({ who: 'sol', what: 'and 2 more' });
     const { baseRequiresCodeOwnerReview: _known, ...unknown } = hard;
@@ -546,6 +552,7 @@ describe('whoseTurn: stacks land together', () => {
     expect(prWhoseTurn({ pr: approvedTop, events: [], userState: null, viewer, layersBelow: [hardBottom] })).toMatchObject({
       kind: 'them',
       who: 'acme/team-security',
+      whoName: 'team-security',
       what: '(CODEOWNERS) and 1 more to review #1',
       lead: 'Blocked:',
     });

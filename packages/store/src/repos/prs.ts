@@ -835,13 +835,19 @@ export class PrRepo {
    * not empty), from the header alone: where the branch rules matter
    * (`BranchRulesKeeper`).
    */
-  listOpenCodeOwnerRequests(): { repo: string; baseRef: string; codeOwnerReviewers: string[] }[] {
-    const rows = all<{ repo: string; base_ref: string; code_owner_reviewers: string }>(
+  listOpenCodeOwnerRequests(): { repo: string; baseRef: string; author: string; assignees: string[]; codeOwnerReviewers: string[] }[] {
+    const rows = all<{ repo: string; base_ref: string; author: string; assignees: string; code_owner_reviewers: string }>(
       this.db,
-      `SELECT repo, base_ref, code_owner_reviewers FROM pr
+      `SELECT repo, base_ref, author, assignees, code_owner_reviewers FROM pr
        WHERE state = 'OPEN' AND code_owner_reviewers IS NOT NULL AND code_owner_reviewers != '[]'`,
     );
-    return rows.map((row) => ({ repo: row.repo, baseRef: row.base_ref, codeOwnerReviewers: listOf(row.code_owner_reviewers) }));
+    return rows.map((row) => ({
+      repo: row.repo,
+      baseRef: row.base_ref,
+      author: row.author,
+      assignees: listOf(row.assignees),
+      codeOwnerReviewers: listOf(row.code_owner_reviewers),
+    }));
   }
 
   /** Open, merged or closed per stored PR. */

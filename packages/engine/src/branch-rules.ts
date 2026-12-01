@@ -1,4 +1,4 @@
-import { isOwnTeam, type IsoTime, type Pr, type PrKey, type Viewer } from '@postpile/core';
+import { isOwnTeam, isPrOwner, type IsoTime, type Pr, type PrKey, type Viewer } from '@postpile/core';
 import type { GitHubReader } from '@postpile/github';
 import type { Store } from '@postpile/store';
 
@@ -59,8 +59,8 @@ export function withBranchRules(store: Store, prs: Map<PrKey, Pr>): Map<PrKey, P
 /**
  * Each base branch's rules (DESIGN.md "Picked, pulled in or routed"), kept
  * in meta per repo and branch. Read only for the base branches of open PRs
- * where CODEOWNERS asked one of the viewer's teams, at most once a day
- * each, with the previous ETag.
+ * where CODEOWNERS asked one of the viewer's teams, or asked anyone on the
+ * viewer's own PR, at most once a day each, with the previous ETag.
  */
 export class BranchRulesKeeper {
   constructor(
@@ -74,11 +74,17 @@ export class BranchRulesKeeper {
     return !stored || this.now().getTime() - new Date(stored.fetchedAt).getTime() >= BRANCH_RULES_REFRESH_MS;
   }
 
-  /** The base branches of open PRs whose CODEOWNERS request names one of the viewer's teams, each once. */
+  /**
+   * The base branches, each once, of open PRs with a CODEOWNERS request
+   * that matters to the viewer: one naming one of their teams (the chip
+   * and rank), or any on their own PR (the footer names the code owner,
+   * usually another team).
+   */
   private targets(viewer: Viewer): BranchTarget[] {
     const byKey = new Map<string, BranchTarget>();
     for (const row of this.store.prs.listOpenCodeOwnerRequests()) {
-      if (!row.codeOwnerReviewers.some((name) => isOwnTeam(name, viewer.teams))) {
+      const forViewerTeam = row.codeOwnerReviewers.some((name) => isOwnTeam(name, viewer.teams));
+      if (!forViewerTeam && !isPrOwner(row, viewer.login)) {
         continue;
       }
       byKey.set(metaKey(row.repo, row.baseRef), { repo: row.repo.toLowerCase(), branch: row.baseRef });

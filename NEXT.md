@@ -9,7 +9,8 @@ now".
 - Hard CODEOWNERS requests (2026-12-01; DESIGN.md "Picked, pulled in or
   routed" point 5): reader `branchRules` (rulesets endpoint, ETag),
   engine `BranchRulesKeeper` (meta `branch_rules:<repo>:<branch>`, daily,
-  only bases where CODEOWNERS asked a viewer team), Board adds
+  only bases where CODEOWNERS asked a viewer team or anyone on the
+  viewer's own PR), Board adds
   `Pr.baseRequiresCodeOwnerReview`; core `isHardCodeOwnerRequest`,
   `reviewAsk` `code_owner`, `ForWhom.codeOwners`,
   `pendingReviewersHardFirst` for own PRs and stack holds; renderer

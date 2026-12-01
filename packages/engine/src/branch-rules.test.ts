@@ -1,4 +1,4 @@
-import { at, makePr, makeThreadFor, makeTimelineItem } from '@postpile/core/fixtures';
+import { at, makePr, makeThreadFor, makeTimelineItem, viewer } from '@postpile/core/fixtures';
 import { describe, expect, it } from 'vitest';
 import { UNSORTED_TOPIC_ID } from './board.ts';
 import { makeHarness } from './testing/fakes.ts';
@@ -39,6 +39,26 @@ describe('branch rules', () => {
     await h.engine.sync({ maxAgentCalls: 0 });
     expect(h.reader.branchRulesCalls).toEqual(['acme/app:main -']);
     expect(await tileChip(h, 1)).toEqual({ forWhom: { kind: 'team', team: 'team-platform', codeOwners: true }, reviewAsk: 'code_owner' });
+  });
+
+  it("reads the base branch of the viewer's own PR whose only code owner is another team", async () => {
+    const { h } = harness();
+    const own = makePr({
+      number: 4,
+      repo: 'acme/api',
+      author: viewer.login,
+      baseRef: 'main',
+      reviewerUsers: ['lyra'],
+      reviewerTeams: ['acme/team-security'],
+      codeOwnerReviewers: ['acme/team-security'],
+      updatedAt: at(2),
+    });
+    h.reader.addPr(own, makeThreadFor(own, { reason: 'author' }));
+    h.reader.branchRuleAnswers.set('acme/api:main', true);
+    await h.engine.sync({ maxAgentCalls: 0 });
+    expect(h.reader.branchRulesCalls).toEqual(['acme/api:main -']);
+    const view = (await h.engine.getTopic(UNSORTED_TOPIC_ID))?.tiles.find((tile) => tile.prs.some((pr) => pr.key === 'acme/api#4'));
+    expect(view?.turn).toMatchObject({ kind: 'them', who: 'acme/team-security', whoName: 'team-security', what: '(CODEOWNERS) and 1 more' });
   });
 
   it('leaves the chip alone when the branch does not require code owner review', async () => {
