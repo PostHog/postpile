@@ -1211,6 +1211,10 @@ readable while the request is pending).
      required on file patterns counts), and the base branch requires code
      owner review (`Pr.baseRequiresCodeOwnerReview`). Not known counts as
      not hard: no chip, no rank change.
+   - *Which team.* The team the request is answered for (`requestedTeam`,
+     the team the chip names) has to be the code owner. A home team asked
+     next to a routing code owner team keeps its plain sea chip and rank;
+     the chip never marks a team GitHub does not require.
    - *Class.* `reviewAsk` answers `code_owner` for the viewer's routed team
      request (`reviewRequest` = `team`) when `isHardCodeOwnerRequest` holds;
      whose turn carries it as `WhoseTurn.reviewAsk` (words stay "Review
@@ -1248,7 +1252,9 @@ readable while the request is pending).
      `branch_rules:<repo>:<branch>`; no table. The Board adds
      `baseRequiresCodeOwnerReview` to those PRs when it loads them; the PR
      snapshot never stores it. A failed read is logged, never a sync
-     error.
+     error. Only a 404 or a 403 without a rate-limit sign is stored as not
+     known; a rate limit (429, or a 403 that says so) throws, so the
+     cached answer and its `fetchedAt` stay and the next sync asks again.
 
 ## Scouts (2026-10-29)
 

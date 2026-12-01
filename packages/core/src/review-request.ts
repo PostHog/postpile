@@ -318,9 +318,22 @@ export function reviewRequest(pr: Pr, viewer: Viewer): ReviewRequest {
 export type ReviewAsk = 'picked' | 'pulled_in' | 'code_owner' | 'routed';
 
 /**
+ * Which of the viewer's teams the pending team request is for ("acme/team-devex"),
+ * the one `reviewRequest` answered for: a home team unless only the routing
+ * request is owed more. Null without a pending request for their teams.
+ */
+export function requestedTeam(pr: Pr, viewer: Viewer): string | null {
+  if (routingOwedMore(homeTeamRequest(pr, viewer), routingTeamRequest(pr, viewer))) {
+    return pr.reviewerTeams.find((team) => isRoutingTeam(team, viewer)) ?? null;
+  }
+  return pr.reviewerTeams.find((team) => isHomeTeam(team, viewer)) ?? null;
+}
+
+/**
  * A hard code owner request (2026-12-01, DESIGN.md "Picked, pulled in or
  * routed"): the viewer's routed team request (`reviewRequest` team) was
- * made as code owner for one of their teams, and the base branch requires
+ * made as code owner for the team it is answered for (`requestedTeam`, the
+ * team the chip names), and the base branch requires
  * code owner review. GitHub then blocks the merge until that team
  * approves. A ruleset's required reviewers are marked as code owner too.
  * Not known (no code owner data, branch rules not read) is never hard.
@@ -329,9 +342,10 @@ export function isHardCodeOwnerRequest(pr: Pr, viewer: Viewer): boolean {
   if (pr.baseRequiresCodeOwnerReview !== true || reviewRequest(pr, viewer) !== 'team') {
     return false;
   }
-  const codeOwners = pr.codeOwnerReviewers ?? [];
-  const ownTeams = pr.reviewerTeams.filter((team) => isOwnTeam(team, viewer.teams));
-  return ownTeams.some((team) => codeOwners.some((name) => sameLogin(name, team)));
+  // The team the request is answered for, which the chip names too: a home
+  // team asked next to a routing code owner team is not hard itself.
+  const team = requestedTeam(pr, viewer);
+  return team !== null && (pr.codeOwnerReviewers ?? []).some((name) => sameLogin(name, team));
 }
 
 /** The newest review request event naming the viewer in person, or null. */
@@ -388,18 +402,6 @@ export function reviewChooser(pr: Pr, viewer: Viewer): string | null {
     return null;
   }
   return newestPersonalRequest(pr, viewer)?.actor ?? null;
-}
-
-/**
- * Which of the viewer's teams the pending team request is for ("acme/team-devex"),
- * the one `reviewRequest` answered for: a home team unless only the routing
- * request is owed more. Null without a pending request for their teams.
- */
-export function requestedTeam(pr: Pr, viewer: Viewer): string | null {
-  if (routingOwedMore(homeTeamRequest(pr, viewer), routingTeamRequest(pr, viewer))) {
-    return pr.reviewerTeams.find((team) => isRoutingTeam(team, viewer)) ?? null;
-  }
-  return pr.reviewerTeams.find((team) => isHomeTeam(team, viewer)) ?? null;
 }
 
 /**

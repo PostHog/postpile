@@ -63,6 +63,21 @@ describe('tileForWhom', () => {
   });
 });
 
+describe('forWhom and the CODEOWNERS team', () => {
+  it('marks only the team the chip names: a home team chip next to a routing code owner stays plain sea', () => {
+    const twoTeams = { ...viewer, teams: ['acme/team-platform', 'acme/approvers'], homeTeams: ['acme/team-platform'] };
+    const both = makePr({
+      author: 'rowan',
+      reviewerTeams: ['acme/team-platform', 'acme/approvers'],
+      codeOwnerReviewers: ['acme/approvers'],
+      baseRequiresCodeOwnerReview: true,
+    });
+    expect(forWhom('RT', both, twoTeams)).toEqual({ kind: 'team', team: 'team-platform' });
+    const routingOnly = { ...both, reviewerTeams: ['acme/approvers'] };
+    expect(forWhom('RT', routingOnly, twoTeams)).toEqual({ kind: 'routing', team: 'approvers', codeOwners: true });
+  });
+});
+
 describe('tileForWhom and CODEOWNERS', () => {
   it('prefers a CODEOWNERS chip over a plain one of the same kind, never over a more aimed kind', () => {
     const plain = { kind: 'team', team: 'team-platform' } as const;

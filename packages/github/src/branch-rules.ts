@@ -24,21 +24,30 @@ export function requiresCodeOwnerReview(rules: RawBranchRule[]): boolean {
   return rules.some((rule) => rule.type === 'pull_request' && rule.parameters?.require_code_owner_review === true);
 }
 
+const NOT_KNOWN: BranchRulesResult = { notModified: false, requiresCodeOwnerReview: null, etag: null };
+
 /**
  * The rules that apply to one branch, first page only (100 rules, far past
  * a real branch). Sends the previous ETag, so an unchanged answer costs a
- * 304. A repo the token cannot see (403, 404) answers null: not known.
+ * 304. A repo the token cannot see (404, or a 403 without a rate-limit
+ * sign) answers null: not known. A rate limit (429, or a 403 that says so)
+ * throws like any other failure, so the cached answer stays and the next
+ * sync asks again.
  */
 export async function readBranchRules(http: GitHubHttp, repo: string, branch: string, etag: string | null): Promise<BranchRulesResult> {
   const response = await http.request('GET', branchRulesPath(repo, branch), { headers: etag ? { 'if-none-match': etag } : {} });
   if (response.status === 304) {
     return { notModified: true };
   }
-  if (response.status === 403 || response.status === 404) {
-    return { notModified: false, requiresCodeOwnerReview: null, etag: null };
+  if (response.status === 404) {
+    return NOT_KNOWN;
   }
   if (!response.ok) {
-    throw await errorFromResponse('GET branch rules', response);
+    const error = await errorFromResponse('GET branch rules', response);
+    if (response.status === 403 && !error.rateLimited) {
+      return NOT_KNOWN;
+    }
+    throw error;
   }
   const rules = (await response.json()) as RawBranchRule[];
   return { notModified: false, requiresCodeOwnerReview: requiresCodeOwnerReview(rules), etag: response.headers.get('etag') };

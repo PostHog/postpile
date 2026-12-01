@@ -247,6 +247,16 @@ describe('isHardCodeOwnerRequest', () => {
     expect(reviewAsk(personal, withTeam)).toBe('picked');
   });
 
+  it('follows the team the request is for: a home team next to a routing code owner team is not hard', () => {
+    const twoTeams: Viewer = { ...withTeam, teams: ['acme/team-platform', 'acme/approvers'], homeTeams: ['acme/team-platform'] };
+    const pr = teamAsk({ reviewerTeams: ['acme/team-platform', 'acme/approvers'], codeOwnerReviewers: ['acme/approvers'] });
+    expect(isHardCodeOwnerRequest(pr, twoTeams)).toBe(false);
+    expect(reviewAsk(pr, twoTeams)).toBe('routed');
+    // Only the routing team asked: it is the request, and hard.
+    const routingOnly = teamAsk({ reviewerTeams: ['acme/approvers'], codeOwnerReviewers: ['acme/approvers'] });
+    expect(isHardCodeOwnerRequest(routingOnly, twoTeams)).toBe(true);
+  });
+
   it('only counts the viewer\'s own teams as code owners', () => {
     expect(isHardCodeOwnerRequest(teamAsk({ codeOwnerReviewers: ['acme/team-security'] }), withTeam)).toBe(false);
   });

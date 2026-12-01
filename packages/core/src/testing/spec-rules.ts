@@ -617,14 +617,14 @@ function chipTeam(pr: Pr, viewer: Viewer): string | null {
 /**
  * A routed team request GitHub needs answered to merge (DESIGN "Picked,
  * pulled in or routed", 2026-12-01): the base branch requires code owner
- * review and one of the viewer's pending teams was asked as code owner.
+ * review and the team the request is for (the chip's) was asked as code owner.
  */
 function hardCodeOwnerAsk(pr: Pr, viewer: Viewer): boolean {
   if (pr.baseRequiresCodeOwnerReview !== true || pendingRequest(pr, viewer) !== 'team') {
     return false;
   }
-  const asked = pr.reviewerTeams.filter((team) => viewer.teams.some((mine) => sameLogin(mine, team)));
-  return asked.some((team) => (pr.codeOwnerReviewers ?? []).some((name) => sameLogin(name, team)));
+  const team = pendingRequestTeam(pr, viewer);
+  return team !== null && (pr.codeOwnerReviewers ?? []).some((name) => sameLogin(name, team));
 }
 
 /**

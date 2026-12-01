@@ -1,4 +1,5 @@
 import { at, makePr, makeThreadFor, makeTimelineItem, viewer } from '@postpile/core/fixtures';
+import { GitHubError } from '@postpile/github';
 import { describe, expect, it } from 'vitest';
 import { UNSORTED_TOPIC_ID } from './board.ts';
 import { makeHarness } from './testing/fakes.ts';
@@ -67,6 +68,23 @@ describe('branch rules', () => {
     await h.engine.sync({ maxAgentCalls: 0 });
     expect(h.reader.branchRulesCalls).toEqual(['acme/app:develop -']);
     expect(await tileChip(h, 1)).toEqual({ forWhom: { kind: 'team', team: 'team-platform' }, reviewAsk: undefined });
+  });
+
+  it('keeps the cached answer through a failed read and asks again on the next sync', async () => {
+    const { h, advance } = harness();
+    h.reader.addPr(codeOwnerPr(1), makeThreadFor(codeOwnerPr(1)));
+    h.reader.branchRuleAnswers.set('acme/app:main', true);
+    await h.engine.sync({ maxAgentCalls: 0 });
+    advance(25);
+    h.reader.branchRulesError = new GitHubError('GitHub GET branch rules failed with 403: API rate limit exceeded', 403, { rateLimited: true, retryAfterSeconds: 60 });
+    await h.engine.sync({ maxAgentCalls: 0 });
+    expect((await tileChip(h, 1)).reviewAsk).toBe('code_owner');
+    h.reader.branchRulesError = null;
+    advance(1);
+    await h.engine.sync({ maxAgentCalls: 0 });
+    // fetchedAt did not move on the failure, so the branch is due again an hour later.
+    expect(h.reader.branchRulesCalls).toHaveLength(3);
+    expect((await tileChip(h, 1)).reviewAsk).toBe('code_owner');
   });
 
   it('reads a branch at most once a day, then with the stored ETag', async () => {

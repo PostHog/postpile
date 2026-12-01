@@ -40,6 +40,15 @@ describe('branchRules', () => {
     expect(await new GitHubClient(fakeTokens, fake.fn).branchRules('acme/secret', 'main', null)).toEqual({ notModified: false, requiresCodeOwnerReview: null, etag: null });
   });
 
+  it('answers not known for a 403 without access, but throws on a rate-limit 403 or a 429', async () => {
+    const denied = new FakeFetch([{ status: 403, body: { message: 'Resource not accessible by integration' } }]);
+    expect(await new GitHubClient(fakeTokens, denied.fn).branchRules('acme/secret', 'main', null)).toEqual({ notModified: false, requiresCodeOwnerReview: null, etag: null });
+    const limited = new FakeFetch([{ status: 403, body: { message: 'API rate limit exceeded' }, headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1' } }]);
+    await expect(new GitHubClient(fakeTokens, limited.fn).branchRules('acme/app', 'main', null)).rejects.toMatchObject({ rateLimited: true });
+    const tooMany = new FakeFetch([{ status: 429, body: { message: 'Too many requests' }, headers: { 'retry-after': '30' } }]);
+    await expect(new GitHubClient(fakeTokens, tooMany.fn).branchRules('acme/app', 'main', null)).rejects.toMatchObject({ rateLimited: true });
+  });
+
   it('throws on a server error', async () => {
     const fake = new FakeFetch([{ status: 502, body: { message: 'Bad Gateway' } }]);
     await expect(new GitHubClient(fakeTokens, fake.fn).branchRules('acme/app', 'main', null)).rejects.toThrow();

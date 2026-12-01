@@ -367,8 +367,14 @@ export class FakeReader implements GitHubReader {
   /** Every branchRules call as "repo:branch etag". */
   branchRulesCalls: string[] = [];
 
+  /** Set to make branchRules throw (a rate limit, say). */
+  branchRulesError: Error | null = null;
+
   async branchRules(repo: string, branch: string, etag: string | null): Promise<BranchRulesResult> {
     this.branchRulesCalls.push(`${repo}:${branch} ${etag ?? '-'}`);
+    if (this.branchRulesError) {
+      throw this.branchRulesError;
+    }
     if (etag !== null) {
       return { notModified: true };
     }
