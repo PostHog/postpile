@@ -3,7 +3,7 @@ import { at, makeComment, makeCommit, makeEvent, makePr, makeReview, makeThread,
 import type { Pr, PrEvent, Tile, UserPrState, Viewer } from './types.ts';
 import { mergeQueueFailureAt, mergeQueueState } from './merge-queue.ts';
 import { prStatus } from './pr-status.ts';
-import { isMergeApprovedMove, prWhoseTurn, whoseTurn, YOUR_MOVE_ORDER, type WhoseTurn } from './whose-turn.ts';
+import { codeOwnersParts, isMergeApprovedMove, prWhoseTurn, whoseTurn, YOUR_MOVE_ORDER, type WhoseTurn } from './whose-turn.ts';
 
 const me = viewer.login;
 
@@ -312,7 +312,7 @@ describe('whoseTurn: on your own PR', () => {
   it('names a hard code owner first and marks it, without a Blocked lead', () => {
     const security = 'acme/team-security';
     const hard = { ...own, reviewerUsers: ['sol'], reviewerTeams: ['acme/team-platform', security], codeOwnerReviewers: [security], baseRequiresCodeOwnerReview: true };
-    expect(single(hard)).toEqual({ kind: 'them', who: security, whoName: 'team-security', what: '(CODEOWNERS) and 2 more', prKey: own.key, lead: 'Waiting on' });
+    expect(single(hard)).toEqual({ kind: 'them', who: security, whoName: 'team-security', what: '(CODEOWNERS) and 2 more', prKey: own.key, lead: 'Waiting on', codeOwners: true });
     expect(single({ ...hard, reviewerUsers: [], reviewerTeams: [security] })).toMatchObject({ who: security, whoName: 'team-security', what: '(CODEOWNERS)', lead: 'Waiting on' });
     // Another org's team or a user keeps its full name.
     const otherOrg = { ...hard, reviewerTeams: ['partner/security'], codeOwnerReviewers: ['partner/security'] };
@@ -320,10 +320,20 @@ describe('whoseTurn: on your own PR', () => {
     expect(single({ ...hard, reviewerTeams: [], codeOwnerReviewers: ['sol'] })).toMatchObject({ who: 'sol', whoName: 'sol', what: '(CODEOWNERS)' });
     // Not hard: no whoName, the other footers stay as they were.
     expect(single({ ...hard, baseRequiresCodeOwnerReview: false })).not.toHaveProperty('whoName');
+    expect(single({ ...hard, baseRequiresCodeOwnerReview: false })).not.toHaveProperty('codeOwners');
     // Soft branch or unknown: users first as before.
     expect(single({ ...hard, baseRequiresCodeOwnerReview: false })).toMatchObject({ who: 'sol', what: 'and 2 more' });
     const { baseRequiresCodeOwnerReview: _known, ...unknown } = hard;
     expect(single(unknown)).toMatchObject({ who: 'sol', what: 'and 2 more' });
+  });
+
+  it('splits the CODEOWNERS mark from the rest so the footer keeps it whole', () => {
+    const security = 'acme/team-security';
+    const hard = { ...own, reviewerUsers: ['sol'], reviewerTeams: [security], codeOwnerReviewers: [security], baseRequiresCodeOwnerReview: true };
+    expect(codeOwnersParts(single(hard))).toEqual({ mark: '(CODEOWNERS)', rest: 'and 1 more' });
+    expect(codeOwnersParts(single({ ...hard, reviewerUsers: [] }))).toEqual({ mark: '(CODEOWNERS)', rest: '' });
+    expect(codeOwnersParts(single({ ...hard, baseRequiresCodeOwnerReview: false }))).toBeNull();
+    expect(codeOwnersParts({ kind: 'them', who: 'sol', what: '(CODEOWNERS) lookalike', prKey: own.key })).toBeNull();
   });
 
   it('names the PR on a multi-PR tile while waiting', () => {
@@ -555,6 +565,7 @@ describe('whoseTurn: stacks land together', () => {
       whoName: 'team-security',
       what: '(CODEOWNERS) and 1 more to review #1',
       lead: 'Blocked:',
+      codeOwners: true,
     });
     expect(turnOf(stackTile([solBottom, approvedTop]), [solBottom, approvedTop])).toMatchObject({ kind: 'them', who: 'sol', what: 'to merge on #1' });
   });

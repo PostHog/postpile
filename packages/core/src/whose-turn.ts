@@ -78,6 +78,13 @@ interface TurnFields {
    */
   whoName?: string;
   /**
+   * them: `who` is a hard code owner, and `what` starts with the
+   * "(CODEOWNERS)" mark (2026-12-01). The footer keeps that mark whole and
+   * lets the name and the rest truncate (`codeOwnersParts`). Absent
+   * otherwise.
+   */
+  codeOwners?: true;
+  /**
    * you, move review only: a person chose the viewer (`reviewAsk` picked or
    * pulled in), or the team request blocks the merge (code_owner,
    * 2026-12-01), so the topic column can put it ahead of routed reviews.
@@ -165,6 +172,18 @@ function them(ctx: PrContext, who: string, what: string): WhoseTurn {
 const CODE_OWNERS_MARK = '(CODEOWNERS)';
 
 /**
+ * A code owner turn's `what` split for the footer: the "(CODEOWNERS)" mark,
+ * which must stay whole on a narrow tile, and the rest ("and 1 more", "to
+ * review #12"). Null for any other turn.
+ */
+export function codeOwnersParts(turn: WhoseTurn): { mark: string; rest: string } | null {
+  if (turn.codeOwners !== true || !turn.what.startsWith(CODE_OWNERS_MARK)) {
+    return null;
+  }
+  return { mark: CODE_OWNERS_MARK, rest: turn.what.slice(CODE_OWNERS_MARK.length).trim() };
+}
+
+/**
  * A hard code owner as the footer names it: a team of the repo's own org by
  * its slug ("acme/team-security" on acme/app -> "team-security"), like the
  * chip; a user or another org's team as is.
@@ -182,7 +201,7 @@ function codeOwnerName(reviewer: string, repo: string): string {
 function waitingOn(ctx: PrContext, who: string, more: number, codeOwners: boolean): WhoseTurn {
   const rest = [codeOwners ? CODE_OWNERS_MARK : '', more > 0 ? `and ${more} more` : '', ctx.where.trim()].filter((part) => part !== '').join(' ');
   const turn: WhoseTurn = { kind: 'them', who, what: rest, prKey: ctx.pr.key, lead: 'Waiting on' };
-  return codeOwners ? { ...turn, whoName: codeOwnerName(who, ctx.pr.ref.repo) } : turn;
+  return codeOwners ? { ...turn, whoName: codeOwnerName(who, ctx.pr.ref.repo), codeOwners: true } : turn;
 }
 
 /** Own PR in the merge queue: waits on no person, so no `who`. */
@@ -229,7 +248,7 @@ function blockedTurn(viewer: Viewer, blocker: StackBlocker): WhoseTurn {
       }
       if (hold.codeOwners) {
         const what = `${CODE_OWNERS_MARK} ${hold.more > 0 ? `and ${hold.more} more ` : ''}to review ${number}`;
-        return { ...blocked(hold.who, what), whoName: codeOwnerName(hold.who, pr.ref.repo) };
+        return { ...blocked(hold.who, what), whoName: codeOwnerName(hold.who, pr.ref.repo), codeOwners: true };
       }
       return blocked(hold.who, `${hold.more > 0 ? `and ${hold.more} more ` : ''}to review ${number}`);
     case 'approval':

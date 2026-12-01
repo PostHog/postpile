@@ -1,4 +1,4 @@
-import type { WhoseTurn } from '@postpile/core';
+import { codeOwnersParts, type WhoseTurn } from '@postpile/core';
 import { waitTitle } from '../lib/your-move.ts';
 import { turnTitle } from '../lib/why.ts';
 import { Avatar } from './Avatar.tsx';
@@ -39,6 +39,24 @@ export function TurnLine(props: { turn: WhoseTurn; greyed?: boolean; besideButto
       <span title={turnTitle(turn)} className="flex min-w-0 items-center gap-1.5 text-[11.5px] text-muted">
         <PrStateIcon state="merge_queue" size={12} title="Merge queue" />
         <span className="truncate">{turn.what}</span>
+      </span>
+    );
+  }
+  const codeOwners = codeOwnersParts(turn);
+  if (turn.kind === 'them' && turn.who && codeOwners) {
+    // "(CODEOWNERS)" is the point of the line: it never truncates; the rest goes first, then the name.
+    return (
+      <span title={turnTitle(turn)} className="flex min-w-0 items-center gap-1.5 text-[11.5px] text-muted">
+        <Avatar login={turn.who} />
+        <span className="flex min-w-0 items-baseline gap-[0.3em] whitespace-nowrap">
+          <span className="min-w-0 truncate">
+            {turn.lead && `${turn.lead} `}
+            <span className="font-[650]">{turn.whoName ?? turn.who}</span>
+          </span>
+          <span className="shrink-0">{codeOwners.mark}</span>
+          {/* basis-0: the rest only gets the room the name and the mark leave over. */}
+          {codeOwners.rest && <span className="min-w-0 grow basis-0 truncate">{codeOwners.rest}</span>}
+        </span>
       </span>
     );
   }
