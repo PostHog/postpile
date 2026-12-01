@@ -266,7 +266,7 @@ describe('note_pr', () => {
 
     const data = fencedPart((await call(client, 'whats_on_me', { whose_move: 'you' })).text);
     // Every topic is read, not only the ones the sidebar lights up.
-    expect(data).toContain('Your move (12 tiles in total):');
+    expect(data).toContain('Your move (13 tiles in total):');
     expect(data).toContain('Your move, but an agent left a note (2 tiles in total):');
     expect(data.indexOf('Your move, but an agent left a note')).toBeGreaterThan(data.indexOf('acme/app#1960'));
     expect(data).toMatch(/agent note \(ph3 session, (just now|\d+ s ago)\): no action needed: Only renames env vars/);

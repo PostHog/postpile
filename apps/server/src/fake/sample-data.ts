@@ -75,6 +75,7 @@ const TOPIC = {
   alertPresets: 'topic-alert-presets',
   docsSearch: 'topic-docs-search',
   statusBadge: 'topic-status-badge',
+  workflowHardening: 'topic-workflow-hardening',
 };
 
 // Trunk's status comment as trunk-io[bot] edits it (DESIGN.md "Merge queue"): an en space after the emoji.
@@ -204,6 +205,17 @@ function buildTopics(clock: SampleClock): Topic[] {
       tailoring: '',
       driver: SAMPLE_VIEWER,
       userRole: 'driver',
+    }),
+    // Hard CODEOWNERS requests (DESIGN.md "Picked, pulled in or routed"): koa's PR needs team-platform
+    // to merge, and your own PR waits on team-security, a required code owner.
+    sampleTopic(clock, {
+      id: TOPIC.workflowHardening,
+      area: 'CI',
+      name: 'Workflow hardening',
+      summary: 'Locking down CI workflows: signed commits for runner images, actions pinned by commit.',
+      tailoring: '',
+      driver: 'koa',
+      userRole: 'reviewer',
     }),
     // The ownership sections (DESIGN.md "Ownership sections"): sol, a teammate, drives it and you have a PR in it, so Your team owns.
     sampleTopic(clock, {
@@ -494,6 +506,21 @@ See the [Depot cache docs](https://example.com/docs/cache) for the backend.`,
         ['infra/runners/ingestion.tf', 18, 8],
         ['.github/workflows/ingestion-ci.yml', 12, 4],
       ],
+    }),
+    // A hard CODEOWNERS request (DESIGN.md "Picked, pulled in or routed"): master requires code owner
+    // review and CODEOWNERS asked team-platform for the workflow file, so the chip reads "CODEOWNERS".
+    samplePr(clock, {
+      number: 1993, title: 'Require signed commits in the runner image workflow', author: 'koa', state: 'OPEN',
+      size: [16, 4, 1], openedHoursAgo: 4, reviewerTeams: ['acme/team-platform'],
+      codeOwners: ['acme/team-platform'], requiresCodeOwnerReview: true,
+      files: [['.github/workflows/runner-images.yml', 16, 4]],
+    }),
+    // Your PR waits on a required code owner: the footer names team-security first, marked "(CODEOWNERS)".
+    samplePr(clock, {
+      number: 1994, title: 'Pin the CodeQL action by commit', author: SAMPLE_VIEWER, state: 'OPEN',
+      size: [6, 6, 1], openedHoursAgo: 5, reviewerUsers: ['lyra'], reviewerTeams: ['acme/team-security'],
+      codeOwners: ['acme/team-security'], requiresCodeOwnerReview: true,
+      files: [['.github/workflows/codeql.yml', 6, 6]],
     }),
     samplePr(clock, {
       number: 1940, title: 'Release desktop 2.3', author: 'mae', state: 'OPEN',
@@ -817,6 +844,9 @@ function buildEvents(clock: SampleClock): PrEvent[] {
     ...sampleEvents(clock, 1932, [
       { kind: 'review_requested', actor: 'ines', text: 'requested a review from acme/team-platform', hoursAgo: 2, rule: 'loud' },
     ]),
+    ...sampleEvents(clock, 1993, [
+      { kind: 'review_requested', actor: 'koa', text: 'requested a review from acme/team-platform', hoursAgo: 4, rule: 'loud' },
+    ]),
     ...sampleEvents(clock, 1940, [
       { kind: 'comment', actor: 'mae', text: 'commented: 2.3 goes out Thursday.', hoursAgo: 6, rule: 'quiet', sourceId: 'issuecomment-1940-1' },
     ]),
@@ -1117,6 +1147,20 @@ function buildGlances(clock: SampleClock): Glance[] {
       risk: 'Low. Inlined icons lose the long cache of the sprite.',
       othersSaid: 'You asked for changes.',
     }),
+    sampleGlance(clock, 1993, {
+      verdict: 'LOOK_CLOSER',
+      forYou: 'master requires a code owner, and the workflow file is platform\'s: koa cannot merge without your team.',
+      does: 'Fails the runner image workflow on unsigned commits.',
+      risk: 'Low. Bots that push unsigned commits would fail the job.',
+      othersSaid: 'No reviews yet.',
+    }),
+    sampleGlance(clock, 1994, {
+      verdict: 'LOOKS_SAFE',
+      forYou: 'Your PR. team-security owns the CodeQL workflow and must approve before it can merge.',
+      does: 'Pins the CodeQL action to a commit instead of a tag.',
+      risk: 'Low. Updates now need a manual bump.',
+      othersSaid: 'No reviews yet.',
+    }),
     sampleGlance(clock, 1932, {
       verdict: 'LOOK_CLOSER',
       forYou: 'Only the ingestion workflow file belongs to platform; the rest is the RFC.',
@@ -1270,6 +1314,10 @@ function buildTiles(): Tile[] {
     sampleTile(TOPIC.ingestion, 'single', `pr:${sampleKey(1932)}`, 'Ingestion asks platform about its runner workflow', [
       pinged(1932, 'review_requested'),
     ]),
+    sampleTile(TOPIC.workflowHardening, 'single', `pr:${sampleKey(1993)}`, 'koa needs platform to sign off on signed runner image commits', [
+      pinged(1993, 'review_requested'),
+    ]),
+    sampleTile(TOPIC.workflowHardening, 'single', `pr:${sampleKey(1994)}`, 'Your CodeQL pin waits on team-security', [pinged(1994, 'author')]),
     sampleTile(TOPIC.warmer, 'single', `pr:${sampleKey(1840)}`, 'Nightly cache warmer removed', [pinged(1840, 'review_requested')]),
     sampleTile(TOPIC.desktop, 'single', `pr:${sampleKey(1940)}`, 'Desktop 2.3 release thread', [pinged(1940, 'subscribed')]),
     sampleTile(TOPIC.ci, 'single', `pr:${sampleKey(1950)}`, 'Your pnpm cache PR for the devbox image', [found(1950, 'own_open', 'your open PR')]),

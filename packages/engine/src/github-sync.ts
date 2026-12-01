@@ -33,6 +33,7 @@ import { Board } from './board.ts';
 import { readHotSet, threadsByPrKey } from './hot-set.ts';
 import { CAP_FILL_POLL_PRS, CAP_FILL_SYNC_PRS, CapFiller } from './cap-fill.ts';
 import { DIFF_POLL_PRS, DIFF_SYNC_PRS, DiffReader } from './diff-reader.ts';
+import { BranchRulesKeeper } from './branch-rules.ts';
 import { CodeOwnersKeeper } from './code-owners.ts';
 import { errorText } from './errors.ts';
 import { followedFoundRows } from './scouts/followed.ts';
@@ -158,6 +159,7 @@ export class GitHubSync {
   private readonly lessons: LessonKeeper;
   private readonly teamMembers: TeamMembers;
   private readonly codeOwners: CodeOwnersKeeper;
+  private readonly branchRules: BranchRulesKeeper;
   private readonly teamRoles: TeamRoleKeeper;
   /** PRs reconciled with GitHub's read time or the viewer's last touch during the current run; taken by run() and poll(). */
   private readOnGitHub = new Set<PrKey>();
@@ -193,6 +195,7 @@ export class GitHubSync {
     this.lessons = new LessonKeeper(store, now);
     this.teamMembers = new TeamMembers(store, reader, now);
     this.codeOwners = new CodeOwnersKeeper(store, reader, now);
+    this.branchRules = new BranchRulesKeeper(store, reader, now);
     this.teamRoles = new TeamRoleKeeper(store, reader, now, quota, textLog);
   }
 
@@ -920,6 +923,22 @@ export class GitHubSync {
     }
   }
 
+  /**
+   * The rules of each base branch where CODEOWNERS asked one of the
+   * viewer's teams, each read at most once a day (`BranchRulesKeeper`). A
+   * nicety like CODEOWNERS: a failed read is logged, never a sync error.
+   */
+  private async refreshBranchRules(viewer: Viewer): Promise<void> {
+    try {
+      const read = await this.branchRules.refresh(viewer);
+      if (read > 0) {
+        this.textLog(`sync: read the rules of ${read} base branches`);
+      }
+    } catch (error) {
+      this.textLog(`sync: branch rules read failed: ${errorText(error)}`);
+    }
+  }
+
   /** Moved PRs with an unread thread, then the rest: the inbox catch-up dialog counts only the first. */
   private splitByUnreadThread(refs: PrRef[]): [PrRef[], PrRef[]] {
     const unread = new Set(this.threads().flatMap((thread) => (thread.unread ? (threadPrKey(thread) ?? []) : [])));
@@ -1009,6 +1028,7 @@ export class GitHubSync {
     }
     await this.diffReader().run('sync', DIFF_SYNC_PRS);
     await this.refreshCodeOwners();
+    await this.refreshBranchRules(viewer);
     // Only now: a run that threw above keeps the list for the next sync.
     this.store.meta.delete(POLLED_KEY);
     this.reconcileTouches(viewer);

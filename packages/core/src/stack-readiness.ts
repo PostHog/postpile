@@ -6,6 +6,7 @@
 import { mergeQueueState } from './merge-queue.ts';
 import { prOwner } from './pr-owners.ts';
 import { isQueued } from './pr-status.ts';
+import { pendingReviewersHardFirst } from './review-request.ts';
 import { standingChanges } from './changes-answered.ts';
 import type { Pr, PrKey, TileStack } from './types.ts';
 
@@ -15,7 +16,8 @@ import type { Pr, PrKey, TileStack } from './types.ts';
  * out, the author re-submits. changes: the author addresses `by`'s change
  * request. re_review: `who` asked for changes and was asked again.
  * review: `who` (and `more` others) are asked for a review and GitHub has
- * no approval yet. approval: GitHub wants an approving review and nobody is
+ * no approval yet; `codeOwners` when `who` is a hard code owner
+ * (`pendingReviewersHardFirst`), named first. approval: GitHub wants an approving review and nobody is
  * asked.
  */
 export type LayerHold =
@@ -23,7 +25,7 @@ export type LayerHold =
   | { kind: 'queue_failed'; who: string }
   | { kind: 'changes'; who: string; by: string }
   | { kind: 're_review'; who: string }
-  | { kind: 'review'; who: string; more: number }
+  | { kind: 'review'; who: string; more: number; codeOwners?: true }
   | { kind: 'approval' };
 
 /** The layer that holds a stack back and why. */
@@ -63,9 +65,10 @@ export function layerHold(pr: Pr): LayerHold | null {
   if (pr.reviewDecision === 'APPROVED') {
     return null;
   }
-  const reviewers = [...pr.reviewerUsers, ...pr.reviewerTeams];
+  const { reviewers, firstIsHard } = pendingReviewersHardFirst(pr);
   if (reviewers.length > 0) {
-    return { kind: 'review', who: reviewers[0]!, more: reviewers.length - 1 };
+    const hold: LayerHold = { kind: 'review', who: reviewers[0]!, more: reviewers.length - 1 };
+    return firstIsHard ? { ...hold, codeOwners: true } : hold;
   }
   if (pr.reviewDecision === 'REVIEW_REQUIRED' || pr.reviewDecision === 'CHANGES_REQUESTED') {
     return { kind: 'approval' };

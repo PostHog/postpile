@@ -273,6 +273,19 @@ describe('tilesInTierOrder', () => {
     expect(tilesInTierOrder(views).map((view) => view.tile.id)).toEqual(['picked', 'pulled', 'personal', 'routed']);
   });
 
+  it('puts hard CODEOWNERS team requests after reviews for you and before other routed ones', () => {
+    const hardTeam = { kind: 'team' as const, team: 'team-platform', codeOwners: true as const };
+    const hard = {
+      ...tile('hard', 'to_review'),
+      forWhom: hardTeam,
+      turn: { kind: 'you' as const, move: 'review' as const, who: null, what: 'Review for team-platform', prKey: 'o/r#1', reviewAsk: 'code_owner' as const },
+    };
+    const routed = { ...tile('routed', 'to_review'), forWhom: { kind: 'team' as const, team: 'team-platform' } };
+    const picked = { ...tile('picked', 'to_review'), turn: { kind: 'you' as const, move: 'review' as const, who: null, what: 'alice picked you to review', prKey: 'o/r#2', reviewAsk: 'picked' as const } };
+    const views = [routed, hard, tile('personal', 'to_review'), picked];
+    expect(tilesInTierOrder(views).map((view) => view.tile.id)).toEqual(['picked', 'personal', 'hard', 'routed']);
+  });
+
   it('puts a stamphog decline first at each To review level', () => {
     const declined = pr({
       status: {

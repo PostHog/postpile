@@ -307,17 +307,58 @@ export function reviewRequest(pr: Pr, viewer: Viewer): ReviewRequest {
  * picked: a personal request the PR's owner (`prOwners`: the human author,
  * or the assignee of a bot's PR) made by hand, not as code owner.
  * pulled_in: a personal request a person other than the owner made.
+ * code_owner: a routed team request GitHub needs answered before the PR
+ * can merge (`isHardCodeOwnerRequest`, 2026-12-01). Ranks after personal
+ * asks, ahead of the other routed requests.
  * routed: everything else: a team request, a request a bot or automation
  * made (an agent that opens PRs picks their reviewers too), a CODEOWNERS
  * request, one the viewer made themselves, and anything not known (no
  * request event, or a PR stored before `codeOwnerReviewers`).
  */
-export type ReviewAsk = 'picked' | 'pulled_in' | 'routed';
+export type ReviewAsk = 'picked' | 'pulled_in' | 'code_owner' | 'routed';
+
+/**
+ * A hard code owner request (2026-12-01, DESIGN.md "Picked, pulled in or
+ * routed"): the viewer's routed team request (`reviewRequest` team) was
+ * made as code owner for one of their teams, and the base branch requires
+ * code owner review. GitHub then blocks the merge until that team
+ * approves. A ruleset's required reviewers are marked as code owner too.
+ * Not known (no code owner data, branch rules not read) is never hard.
+ */
+export function isHardCodeOwnerRequest(pr: Pr, viewer: Viewer): boolean {
+  if (pr.baseRequiresCodeOwnerReview !== true || reviewRequest(pr, viewer) !== 'team') {
+    return false;
+  }
+  const codeOwners = pr.codeOwnerReviewers ?? [];
+  const ownTeams = pr.reviewerTeams.filter((team) => isOwnTeam(team, viewer.teams));
+  return ownTeams.some((team) => codeOwners.some((name) => sameLogin(name, team)));
+}
 
 /** The newest review request event naming the viewer in person, or null. */
 function newestPersonalRequest(pr: Pr, viewer: Viewer): TimelineItem | null {
   const personal = requestsOfViewer(pr, viewer).filter((item) => item.subject !== null && sameLogin(item.subject, viewer.login));
   return personal[personal.length - 1] ?? null;
+}
+
+/**
+ * The PR's pending reviewers, users before teams as GitHub lists them,
+ * with a hard code owner first (2026-12-01): a pending reviewer, any user
+ * or team, that CODEOWNERS or a ruleset's required reviewers asked, on a
+ * base branch that requires code owner review. `firstIsHard` says the first
+ * one is such a reviewer. The viewer's own PR names it first ("Waiting on
+ * team-security (CODEOWNERS)"), and so does a stack layer it holds.
+ */
+export function pendingReviewersHardFirst(pr: Pr): { reviewers: string[]; firstIsHard: boolean } {
+  const reviewers = [...pr.reviewerUsers, ...pr.reviewerTeams];
+  if (pr.baseRequiresCodeOwnerReview !== true) {
+    return { reviewers, firstIsHard: false };
+  }
+  const codeOwners = pr.codeOwnerReviewers ?? [];
+  const hard = reviewers.find((reviewer) => codeOwners.some((name) => sameLogin(name, reviewer)));
+  if (hard === undefined) {
+    return { reviewers, firstIsHard: false };
+  }
+  return { reviewers: [hard, ...reviewers.filter((reviewer) => reviewer !== hard)], firstIsHard: true };
 }
 
 /** The viewer's pending request, as `ReviewAsk` says; null without a pending request for them or their teams. */
@@ -327,7 +368,7 @@ export function reviewAsk(pr: Pr, viewer: Viewer): ReviewAsk | null {
     return null;
   }
   if (request !== 'you') {
-    return 'routed';
+    return isHardCodeOwnerRequest(pr, viewer) ? 'code_owner' : 'routed';
   }
   const codeOwners = pr.codeOwnerReviewers;
   if (codeOwners === undefined || codeOwners.some((name) => sameLogin(name, viewer.login))) {

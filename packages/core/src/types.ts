@@ -173,6 +173,14 @@ export interface Pr {
    * it was fetched: not known, which `reviewAsk` reads as routed.
    */
   codeOwnerReviewers?: string[];
+  /**
+   * The base branch requires a code owner's approval to merge (a ruleset's
+   * pull_request rule with `require_code_owner_review`). Never stored with
+   * the PR: the engine adds it from its per-branch cache when it loads the
+   * board (`BranchRulesKeeper`). Missing: not known, which never counts as
+   * required (`isHardCodeOwnerRequest`).
+   */
+  baseRequiresCodeOwnerReview?: boolean;
   reviews: Review[];
   commits: Commit[];
   /**

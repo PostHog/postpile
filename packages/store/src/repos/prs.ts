@@ -830,6 +830,20 @@ export class PrRepo {
     return result;
   }
 
+  /**
+   * Open PRs with a pending request CODEOWNERS made (`codeOwnerReviewers`
+   * not empty), from the header alone: where the branch rules matter
+   * (`BranchRulesKeeper`).
+   */
+  listOpenCodeOwnerRequests(): { repo: string; baseRef: string; codeOwnerReviewers: string[] }[] {
+    const rows = all<{ repo: string; base_ref: string; code_owner_reviewers: string }>(
+      this.db,
+      `SELECT repo, base_ref, code_owner_reviewers FROM pr
+       WHERE state = 'OPEN' AND code_owner_reviewers IS NOT NULL AND code_owner_reviewers != '[]'`,
+    );
+    return rows.map((row) => ({ repo: row.repo, baseRef: row.base_ref, codeOwnerReviewers: listOf(row.code_owner_reviewers) }));
+  }
+
   /** Open, merged or closed per stored PR. */
   stateByKey(): Map<PrKey, PrState> {
     const rows = all<{ key: string; state: string }>(this.db, 'SELECT key, state FROM pr');

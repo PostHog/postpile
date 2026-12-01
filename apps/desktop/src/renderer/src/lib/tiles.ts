@@ -12,7 +12,7 @@ export function prNumber(key: string): string {
  */
 export function sameForWhom(a: ForWhom, b: ForWhom): boolean {
   if ((a.kind === 'team' && b.kind === 'team') || (a.kind === 'routing' && b.kind === 'routing')) {
-    return a.team === b.team;
+    return a.team === b.team && a.codeOwners === b.codeOwners;
   }
   return a.kind === b.kind;
 }

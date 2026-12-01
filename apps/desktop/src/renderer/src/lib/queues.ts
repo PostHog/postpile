@@ -166,21 +166,38 @@ function holdsAgentDecline(view: TileView): boolean {
 
 /** The tile's move is a review a person chose the viewer for (core's `WhoseTurn.reviewAsk`: picked or pulled in). */
 function chosenReview(view: TileView): boolean {
-  return view.turn.kind === 'you' && view.turn.reviewAsk !== undefined;
+  return view.turn.kind === 'you' && (view.turn.reviewAsk === 'picked' || view.turn.reviewAsk === 'pulled_in');
+}
+
+/** The tile's move is a team request GitHub needs answered to merge (core's `WhoseTurn.reviewAsk` code_owner). */
+function codeOwnerReview(view: TileView): boolean {
+  return view.turn.kind === 'you' && view.turn.reviewAsk === 'code_owner';
+}
+
+/** To review levels, most owed first: chosen, other "For you", hard CODEOWNERS team requests, other routed ones. */
+function toReviewLevel(view: TileView): number {
+  if (chosenReview(view)) {
+    return 0;
+  }
+  if (view.forWhom.kind === 'you') {
+    return 2;
+  }
+  return codeOwnerReview(view) ? 4 : 6;
 }
 
 /**
  * Inside To review: reviews a person chose you for (picked or pulled in,
  * 2026-10-29), then the other reviews for you (personal requests and team
- * requests on a teammate's PR, both "For you"), then routed team requests,
- * and inside each of those a tile with a stamphog decline first
+ * requests on a teammate's PR, both "For you"), then hard CODEOWNERS team
+ * requests (2026-12-01: they block the merge), then the other routed team
+ * requests, and inside each of those a tile with a stamphog decline first
  * (2026-10-27). Inside Changes you requested: tiles on your move (the
  * author addressed the changes) before tiles waiting on the author. 0
  * elsewhere.
  */
 function reviewRank(view: TileView): number {
   if (view.tier === 'to_review') {
-    const level = chosenReview(view) ? 0 : view.forWhom.kind === 'you' ? 2 : 4;
+    const level = toReviewLevel(view);
     return holdsAgentDecline(view) ? level : level + 1;
   }
   if (view.tier === 'changes_requested') {
@@ -191,7 +208,8 @@ function reviewRank(view: TileView): number {
 
 /**
  * Tiles by queue, most urgent tier first; inside To review, reviews a
- * person chose you for, then other reviews for you, then routed ones, a
+ * person chose you for, then other reviews for you, then hard CODEOWNERS
+ * team requests, then other routed ones, a
  * stamphog decline first at each level; inside Changes you requested, your move first; else the order
  * inside a tier stays.
  */

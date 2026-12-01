@@ -43,6 +43,12 @@ export type ThreadsSinceResult = { notModified: true } | { notModified: false; t
 export type TeamMembersResult = { notModified: true } | { notModified: false; logins: string[]; etag: string | null };
 
 /**
+ * Whether a branch's rulesets require code owner review (`branchRules`).
+ * requiresCodeOwnerReview null: not known (the token cannot see the repo).
+ */
+export type BranchRulesResult = { notModified: true } | { notModified: false; requiresCodeOwnerReview: boolean | null; etag: string | null };
+
+/**
  * PRs to look up by branch, for completing stacks. side head: PRs whose head
  * branch is `branch` (the layer below a PR based on it). side base: PRs whose
  * base branch is `branch` (the layer above a PR with that head).
@@ -170,6 +176,14 @@ export interface GitHubReader {
    * none. A repo the token cannot see is left out of the map.
    */
   codeOwnersFiles(repos: string[]): Promise<Map<string, CodeOwnersFile | null>>;
+
+  /**
+   * Whether the rulesets on a repo's branch require code owner review (a
+   * pull_request rule with `require_code_owner_review`), one REST request.
+   * Sends the previous ETag so an unchanged answer is a 304. Legacy branch
+   * protection is not visible to readers and is not read.
+   */
+  branchRules(repo: string, branch: string, etag: string | null): Promise<BranchRulesResult>;
 
   /** Team roles: the viewer's teams ("org/slug") with member counts, one GraphQL request. */
   teamSizes(login: string): Promise<ViewerTeamSize[]>;
