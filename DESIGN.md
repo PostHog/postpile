@@ -1234,7 +1234,9 @@ readable while the request is pending).
      org goes by its slug, like the chip, so the mark fits on the footer
      (`WhoseTurn.whoName`; the face still reads the full `who`); a user or
      another org's team keeps its full name. Other footers keep the full
-     name. The "Your PR" chip stays.
+     name. The "Your PR" chip stays. On a narrow tile the mark never
+     truncates: "and 1 more" gives way first, then the name
+     (`WhoseTurn.codeOwners`, `codeOwnersParts`, 2026-12-01).
    - *Branch rules.* `GET /repos/{owner}/{repo}/rules/branches/{branch}`
      (any reader may call it): a `pull_request` rule with
      `parameters.require_code_owner_review: true`. Legacy branch
