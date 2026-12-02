@@ -477,6 +477,16 @@ describe('ActionLogRepo', () => {
     store.actionLog.add({ ...base, action: 'mark_read', origin: 'tile', at: at(5) });
     expect(store.actionLog.listByOriginSince('quiet', at(2)).map((entry) => entry.id)).toEqual([newest, newer]);
   });
+
+  it('finds the newest entry of one origin and action per thread, by thread id', () => {
+    store.actionLog.add({ ...base, action: 'mark_read', origin: 'quiet', outcome: 'failed', at: at(1) });
+    const newest = store.actionLog.add({ ...base, action: 'mark_read', origin: 'quiet', outcome: 'github', at: at(2) });
+    store.actionLog.add({ ...base, action: 'mark_read', origin: 'tile', outcome: 'github', at: at(3) });
+    store.actionLog.add({ ...base, threadId: 't2', action: 'mark_read', origin: 'tile', outcome: 'github', at: at(3) });
+    const found = store.actionLog.newestForThreads(['t1', 't2', 't3'], 'quiet', 'mark_read');
+    expect([...found.keys()]).toEqual(['t1']);
+    expect(found.get('t1')?.id).toBe(newest);
+  });
 });
 
 describe('TopicRepo and memberships', () => {

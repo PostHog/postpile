@@ -88,10 +88,12 @@ function isBotTeamRequestOnOwnPr(pr: Pr, viewer: Viewer, event: PrEvent): boolea
 /**
  * Automation as the quiet reads count it (DESIGN "Handled quietly" › Own
  * PRs: only people keep them unread, 2026-11-30): `isAutomationEvent`, and
- * also a bot asking one of the viewer's teams on the viewer's own PR.
+ * also a bot asking one of the viewer's teams on the viewer's own PR. Since
+ * 2026-12-02 a push counts too ("Pushes count like bots"): the pushes that
+ * matter keep the thread unread by loudness and whose turn.
  */
 export function isQuietReadAutomation(pr: Pr, viewer: Viewer, event: PrEvent): boolean {
-  return isAutomationEvent(pr, viewer, event) || isBotTeamRequestOnOwnPr(pr, viewer, event);
+  return SPEC_PUSH_KINDS.includes(event.kind) || isAutomationEvent(pr, viewer, event) || isBotTeamRequestOnOwnPr(pr, viewer, event);
 }
 
 /** The ask an event makes: a person's edit that now mentions the viewer asks like a mention, one naming a home team like a team mention. */

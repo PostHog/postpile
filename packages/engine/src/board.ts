@@ -27,6 +27,7 @@ import {
   type TileState,
   type Topic,
   type TopicMembership,
+  type UnreadHold,
   type UserPrState,
   type Viewer,
   type WhoseTurn,
@@ -35,6 +36,7 @@ import type { Store } from '@postpile/store';
 import { readHotSet, readStoreShape, threadsByPrKey, type StoreShape } from './hot-set.ts';
 import { loadViewer } from './viewer-meta.ts';
 import { withBranchRules } from './branch-rules.ts';
+import { readUnreadHolds, shownThreadsOf } from './unread-holds.ts';
 
 // PRs the agent has not placed yet; core owns the id so its sidebar order can put Unsorted last.
 export { UNSORTED_TOPIC_ID };
@@ -101,6 +103,9 @@ export class Board {
   private keysByTopic: Map<string, PrKey[]> | null = null;
   /** Why each pulled-in layer is here, by PR; built on first use. */
   private pullInReasonsByKey: Map<PrKey, string> | null = null;
+  /** The unread hold of each GitHub-unread thread, and the threads as shown; built on first use. */
+  private holdsByKey: Map<PrKey, UnreadHold> | null = null;
+  private shownByKey: Map<PrKey, NotificationThread> | null = null;
   /**
    * The scout each stack outside the inbox shows with (DESIGN.md "Scouts"),
    * by stack id: only stacks no normal topic or Unsorted holds. Kept apart
@@ -497,6 +502,32 @@ export class Board {
     return this.allTiles().find((tile) => tile.id === tileId) ?? null;
   }
 
+  /**
+   * Why each GitHub-unread PR thread is held as read or shown unread
+   * (`unreadHold`, DESIGN.md "GitHub unread is PostPile unread" › Hold
+   * until checked), by PR. Empty when the engine set no conditions.
+   */
+  unreadHolds(): Map<PrKey, UnreadHold> {
+    this.holdsByKey ??= readUnreadHolds(this.store, this);
+    return this.holdsByKey;
+  }
+
+  /** The PR's unread hold; null when its thread is not unread on GitHub or nothing holds. */
+  unreadHoldOf(key: PrKey): UnreadHold | null {
+    return this.unreadHolds().get(key) ?? null;
+  }
+
+  /**
+   * The threads as PostPile shows them: one held while PostPile checks it
+   * reads as read. Tile state, unread dots and counts, the NEW pill and the
+   * PR pane read these; the rules (quiet reads, retire gate, revive) read
+   * `threads`, GitHub's own.
+   */
+  shownThreads(): Map<PrKey, NotificationThread> {
+    this.shownByKey ??= shownThreadsOf(this.threads, this.unreadHolds());
+    return this.shownByKey;
+  }
+
   stateOf(tile: Tile): TileState {
     const cached = this.stateCache.get(tile.id);
     if (cached) {
@@ -506,7 +537,7 @@ export class Board {
       tile,
       prs: this.prs,
       events: this.events,
-      threads: this.threads,
+      threads: this.shownThreads(),
       userStates: this.userStates,
       snoozes: this.snoozes,
       now: this.now,

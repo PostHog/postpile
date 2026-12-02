@@ -138,7 +138,11 @@ export function NotificationRow(props: { row: NotificationDebugRow; onOpenTile: 
           className="grid min-w-0 flex-1 grid-cols-[52px_minmax(0,1fr)_128px_minmax(0,0.8fr)_36px] items-center gap-3 px-3 py-2 text-left hover:bg-subtle"
         >
           <span>
-            {thread.unread ? (
+            {thread.unread && row.unreadHold?.hold ? (
+              <span className="rounded px-1 font-mono text-[9.5px] text-muted inset-ring inset-ring-edge-hairline" title={row.unreadHoldText ?? undefined}>
+                held
+              </span>
+            ) : thread.unread ? (
               <span className="rounded bg-unread-soft px-1 font-mono text-[9.5px] font-semibold text-unread-ink">unread</span>
             ) : (
               <span className="font-mono text-[9.5px] text-faint">read</span>
@@ -155,6 +159,11 @@ export function NotificationRow(props: { row: NotificationDebugRow; onOpenTile: 
             {line && (
               <span className={`truncate text-[11px] ${TONE[line.tone]}`} title={line.title}>
                 {line.text}
+              </span>
+            )}
+            {thread.unread && row.unreadHoldText && (
+              <span className="truncate text-[11px] text-muted" title="Unread on GitHub. PostPile shows it as read while it checks it, never the other way around.">
+                {row.unreadHoldText}
               </span>
             )}
             {decision && (

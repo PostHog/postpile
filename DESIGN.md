@@ -6579,7 +6579,74 @@ ever added, a tile alone (no right pane) is enough.
 **Loudness keeps its job.** Pings, the coral "new since you looked", urgency
 and sections stay tied to loud news. An unread tile with only quiet news (the
 agent has not judged it yet, or a check blocked the clear) shows as unread but
-does not ping.
+does not ping. (Since 2026-12-02 one still waiting for the agent's judgement
+is held as read until then, see "Hold until checked" below.)
+
+**Hold until checked** (Decided 2026-12-02). Two real cases that day. The
+owner's own PR flickered unread seven times in 20 minutes: each bot burst
+made GitHub flip the thread unread, and the quiet read cleared it only after
+the live poll fetched the PR, up to a poll interval later (GitHub's
+`X-Poll-Interval`, 60 s, plus 2 minutes once when the mark-read got a 503).
+And a team review PR came back with an unseen dot on the author's push,
+waiting for the events agent (now settled by "Handled quietly" › Pushes
+count like bots). Owner: "keep showing a thread as read until PostPile has
+fetched the PR and confirmed the new activity isn't bot-only", and on the
+judgement wait: "I can wait 15 min... it just shouldn't show up until then".
+
+So a PR thread GitHub has unread shows as read in PostPile while it is
+pending a check (core `unreadHold`, `unread-hold.ts`):
+
+- *unchecked*: the stored snapshot does not cover the thread yet
+  (`prCoversThread`, the same coverage as the quiet reads: fetched at or
+  after its `updated_at`, caps covered since the last look);
+- *clearing*: a quiet-read rule says mark (`clearableByRule`), so the write
+  is about to happen or in flight;
+- *judging*: the only thing keeping it unread is people's quiet activity
+  waiting for the events agent (`awaitsJudgement`): with that activity left
+  quiet, a rule would mark. The catch-up cadence stays as it is (15 minutes
+  for quiet news). After the judgement the judged rule marks it read, or
+  the agent raised it and it shows unread.
+
+It shows unread right away, never held, when: loud news, an ask of the
+viewer or a new move of theirs is there (read off the stored events, so
+before a fetch too); GitHub writes are locked (nothing would clear it); the
+agent is off or limited, or catch-up is off or its daily cap spent (no
+judgement will come); the newest quiet mark-read of the thread since its
+last read failed (action log); or the hold has lasted longer than
+`UNREAD_HOLD_MINUTES` (60), counted from the oldest unread activity
+PostPile knows of (the oldest event by someone else since the last look,
+else the thread's `updated_at`). An unchecked thread counts from the last
+chance PostPile had to check it instead, the newer of its last read and
+the snapshot's fetch (`updated_at` only when both are missing): new
+notifications keep moving `updated_at`, and a fetch that keeps failing
+must still run into the cap (PostHog Review on #237). By then a full sync
+ran and the catch-up had several turns, so a hold still standing means
+something is stuck. A hold that runs out with no other news changes
+nothing in the store, so the engine notes the earliest hold deadline of
+the Boards it builds and bumps the live status's `changeCount` once it
+passed (`HoldExpiry`, after the Board cache's 5 s); the renderer and the
+Dock badge refetch on that as on poll news.
+
+Display only: PostPile writes no read state of its own, GitHub stays the
+source of truth, and the hold only ever shows a GitHub-unread thread as
+read for a while, never a GitHub-read thread as unread. The engine's Board
+(`Board.shownThreads`, `unread-holds.ts`, conditions from the engine via
+`holdUnreadWith`) feeds the held thread as read to everything that turns a
+thread into an unread tile: tile state, unread dots and counts on tiles,
+topics and the sidebar, the Dock badge, the NEW pill, `PrSummary`'s Mark
+read and "Not done yet" dot, the PR pane (its quiet events count as seen
+for the activity dots and "New since you looked"; `PrDetail.unread` and
+mark_read's `seenThrough` keep the stored events, since they say what a
+mark-read would mark seen), and the MCP reads, which read the same views.
+The MCP server opens the store read-only and builds no writer, so its
+engine reads the app's stored writes choice ("on" unlocks) and assumes a
+judgement will come, as it does in the app most of the time
+(`readerHoldConditions`). Mac pings come from loud, addressed news, which
+is never held. The rules (quiet reads, retire gate, revive) still read
+GitHub's own threads. The newest quiet mark-read per thread is looked up by
+`thread_id` (indexed), not by scanning the action log.
+The notifications debug view marks a held thread "held" with the reason
+(`NotificationDebugRow.unreadHold`). The fake engine holds nothing.
 
 **Start fresh.** The local-only "Start fresh here" hid things in PostPile that
 stayed unread on GitHub, the state this rule removes. The inbox cleanup only
@@ -8048,6 +8115,29 @@ the newest close and not answered (`unansweredAsk`; with no known close
 every unanswered personal ask counts). Snapshot coverage, the writes lock
 and the re-read before the write as for every rule. Log detail and
 Handled quietly: "closed without merging".
+
+**Pushes count like bots** (Decided 2026-12-02). A team review PR came
+back unread with an unseen dot on "silas pushed 14 commits": the author
+rebasing. A person's push was quiet news that waited for the events agent
+(`awaitsJudgement`), which runs on the topic catch-up at most every 15
+minutes for quiet news, so it sat unread until then. Owner: "I'm honestly
+not sure about pushes ever qualifying." Since then a push by someone else
+(`PUSH_KINDS`: `commits_pushed`, `commits_after_approval`,
+`force_pushed`) counts like automation for the quiet reads
+(`isQuietForReads`): the bot-only rule, the acted-after rule, the judged
+rule and the request-gone rule, and it no longer waits for the events
+agent. The pushes that matter still keep the thread unread through the
+existing checks: the author's first push after the viewer's changes
+request is loud by rule (`unseen_loud`) and makes a new move ("X
+addressed your changes: re-review", `your_move`), and an approval GitHub
+dismissed comes back as a review request, an ask. A push after the
+viewer approved is quiet by rule; the events agent may still raise it on
+its next run, but the thread no longer waits for that. A clicked Mark
+read's retry (`clickedReadCheck`) is not a quiet read: a person's push
+after the click still keeps that thread unread. Log detail since then
+"only bots and pushes since your last read: silas, trunk-io[bot]" (and
+"only bots and pushes on your PR, never read: …"); rows with the old
+"only bot activity …" wording still read back as the bots reason.
 
 **Capped snapshots** (Decided 2026-10-02). Bot-heavy PRs stayed unread for
 days: review bots post dozens of reviews and threads, the query keeps the

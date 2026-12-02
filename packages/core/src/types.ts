@@ -728,7 +728,9 @@ export interface TileState {
   /**
    * A tracked thread of the tile is unread on GitHub. True on every unread
    * tile, and on a snoozed tile whose thread is unread: it keeps its snooze
-   * but sits in the Unread group and counts in the unread counts.
+   * but sits in the Unread group and counts in the unread counts. A thread
+   * the engine holds as read while it checks it does not count (DESIGN.md
+   * "Hold until checked").
    */
   unreadOnGitHub: boolean;
   /**
