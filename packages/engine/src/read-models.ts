@@ -912,12 +912,13 @@ export class ReadModels {
     const scoutedRow = this.store.scoutedPrs.get(key);
     const tracked = board.threads.has(key) || board.found.has(key);
     // A PR only a scout holds reads seen through its scout seen boundary, like mark_read and the Scouted section.
-    // A thread held while PostPile checks it shows as read: its quiet activity has no unseen dot and is not new (`withHoldSeen`).
-    const prEvents =
-      scoutedRow && !tracked ? withScoutSeen(board.events.get(key) ?? [], scoutedRow.seenUpdatedAt) : withHoldSeen(board.events.get(key) ?? [], board.unreadHoldOf(key), board.now);
-    const events = prEvents.map(eventView);
+    const prEvents = scoutedRow && !tracked ? withScoutSeen(board.events.get(key) ?? [], scoutedRow.seenUpdatedAt) : (board.events.get(key) ?? []);
+    // Display only: a thread held while PostPile checks it shows as read, so its quiet activity has no unseen dot and
+    // is not new (`withHoldSeen`). `unread` below, like mark_read's `seenThrough`, keeps the stored events.
+    const shownEvents = withHoldSeen(prEvents, board.unreadHoldOf(key), board.now);
+    const events = shownEvents.map(eventView);
     const viewer = loadViewer(this.store);
-    const news = whatsNew(pr, prEvents, viewer);
+    const news = whatsNew(pr, shownEvents, viewer);
     const stale = this.staleGlances(board, [key]).has(key);
     const gap = this.glanceGap(key, glance !== null);
     const wanted = this.wantedGlances(board, [key]);

@@ -124,9 +124,26 @@ function isHoldWhy(why: HoldWhy | ShowWhy): why is HoldWhy {
   return why === 'unchecked' || why === 'clearing' || why === 'judging';
 }
 
-/** The oldest unread activity PostPile knows of: the oldest event by someone else since the viewer last looked, else the thread's last update. */
-function heldSince(input: UnreadHoldInput, since: IsoTime | null): IsoTime {
-  const times = [input.thread.updatedAt, ...othersAfter(input, since).map((event) => event.at)];
+/**
+ * Since when PostPile could have checked an unchecked thread: the newer of
+ * its last read and the snapshot's fetch, the thread's last update only
+ * when both are missing. New notifications move `updated_at` but never
+ * this, so a fetch that keeps failing still runs into the cap.
+ */
+function uncheckedSince(input: UnreadHoldInput): IsoTime {
+  const known = [input.thread.lastReadAt, input.prFetchedAt].filter((time): time is IsoTime => time !== null);
+  return known.toSorted().at(-1) ?? input.thread.updatedAt;
+}
+
+/**
+ * Where UNREAD_HOLD_MINUTES counts from: the oldest event by someone else
+ * since the viewer last looked, or, when none is stored, the thread's last
+ * update (`uncheckedSince` for an unchecked thread). Stored events and the
+ * unchecked start never move forward, so the cap always comes.
+ */
+function heldSince(input: UnreadHoldInput, since: IsoTime | null, why: HoldWhy): IsoTime {
+  const start = why === 'unchecked' ? uncheckedSince(input) : input.thread.updatedAt;
+  const times = [start, ...othersAfter(input, since).map((event) => event.at)];
   return times.toSorted()[0]!;
 }
 
@@ -161,7 +178,7 @@ export function unreadHold(input: UnreadHoldInput): UnreadHold {
   if (!isHoldWhy(why)) {
     return show(why);
   }
-  const heldFrom = heldSince(input, since);
+  const heldFrom = heldSince(input, since, why);
   if (minutesBetween(heldFrom, input.now) > UNREAD_HOLD_MINUTES) {
     return show('too_long');
   }

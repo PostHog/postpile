@@ -47,10 +47,20 @@ describe('unreadHold: held while PostPile checks the thread', () => {
     expect(unreadHold(held(ownPr, [botComment(ownPr, 30), botComment(ownPr, 31)]))).toEqual({ hold: true, why: 'clearing', since: at(30) });
   });
 
-  it('holds a thread whose PR was not fetched since its newest activity, counting from the thread update', () => {
-    // GitHub says the thread moved at 31; the stored snapshot is from 25 and knows nothing after the read.
-    expect(unreadHold(held(ownPr, [], { prFetchedAt: at(25) }))).toEqual({ hold: true, why: 'unchecked', since: at(31) });
-    expect(unreadHold(held(ownPr, [], { prFetchedAt: null }))).toEqual({ hold: true, why: 'unchecked', since: at(31) });
+  it('holds a thread whose PR was not fetched since its newest activity, counting from the last chance to check it', () => {
+    // GitHub says the thread moved at 31; the stored snapshot is from 25 and knows nothing after the read at 20.
+    expect(unreadHold(held(ownPr, [], { prFetchedAt: at(25) }))).toEqual({ hold: true, why: 'unchecked', since: at(25) });
+    expect(unreadHold(held(ownPr, [], { prFetchedAt: null }))).toEqual({ hold: true, why: 'unchecked', since: at(20) });
+    const neverRead = makeThreadFor(ownPr, { lastReadAt: null, updatedAt: at(31), unread: true, reason: 'author' });
+    expect(unreadHold(held(ownPr, [], { thread: neverRead, prFetchedAt: null }))).toEqual({ hold: true, why: 'unchecked', since: at(31) });
+  });
+
+  it('keeps the unchecked deadline when new notifications keep moving the thread and no fetch lands', () => {
+    const bumped = (minute: number) => held(ownPr, [], { prFetchedAt: at(25), thread: makeThreadFor(ownPr, { lastReadAt: at(20), updatedAt: at(minute), unread: true, reason: 'author' }), now: at(minute + 1) });
+    expect(unreadHold(bumped(40)).hold).toBe(true);
+    expect(unreadHold(bumped(25 + UNREAD_HOLD_MINUTES - 2)).hold).toBe(true);
+    expect(unreadHold(bumped(25 + UNREAD_HOLD_MINUTES))).toEqual({ hold: false, why: 'too_long' });
+    expect(unreadHold(bumped(25 + 3 * UNREAD_HOLD_MINUTES))).toEqual({ hold: false, why: 'too_long' });
   });
 
   it('holds a team review PR the author rebased: a push counts like a bot (2026-12-02)', () => {

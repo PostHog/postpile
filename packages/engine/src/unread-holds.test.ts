@@ -1,4 +1,4 @@
-import type { FullPr } from '@postpile/core';
+import { UNREAD_HOLD_MINUTES, type FullPr } from '@postpile/core';
 import { at, makeCommit, makeComment, makePr, makeThreadFor, makeTimelineItem, viewer } from '@postpile/core/fixtures';
 import { describe, expect, it } from 'vitest';
 import { makeHarness, type Harness } from './testing/fakes.ts';
@@ -63,6 +63,43 @@ describe('hold unread until checked (2026-12-02)', () => {
     expect(row?.unreadHoldText).toBe('held as read: a quiet read is clearing it on GitHub');
     // Display only: GitHub's unread state is what the store keeps.
     expect(h.store.notifications.getByPrKeys([pr.key]).get(pr.key)?.unread).toBe(true);
+  });
+
+  it('keeps the PR pane unread list built from the stored events while the hold hides the dots', async () => {
+    const pr = silasPr();
+    const { h } = await syncedLocked(pr);
+    await h.engine.setGitHubWrites(true);
+
+    const detail = await h.engine.getPr(pr.key);
+    expect(detail?.unread.map((event) => event.kind)).toContain('commits_pushed');
+  });
+
+  it('tells the views when a hold runs out with no other news: the live status change count moves', async () => {
+    const pr = silasPr();
+    const { h, setNow } = await syncedLocked(pr);
+    await h.engine.setGitHubWrites(true);
+    expect(await h.engine.unreadPrKeys()).toEqual([]);
+    const before = (await h.engine.livePollStatus()).changeCount;
+
+    setNow(30 + UNREAD_HOLD_MINUTES - 1);
+    expect((await h.engine.livePollStatus()).changeCount).toBe(before);
+    setNow(30 + UNREAD_HOLD_MINUTES + 1);
+    const after = (await h.engine.livePollStatus()).changeCount;
+    expect(after).toBe(before + 1);
+    expect(await h.engine.unreadPrKeys()).toEqual([pr.key]);
+    expect((await debugRow(h, pr))?.unreadHold).toEqual({ hold: false, why: 'too_long' });
+    // Once: the next status read changes nothing more.
+    expect((await h.engine.livePollStatus()).changeCount).toBe(after);
+  });
+
+  it("holds for a read-only reader (the MCP server) by the app's stored writes choice, not its own missing writer", async () => {
+    const pr = silasPr();
+    const { h } = await syncedLocked(pr);
+    const reader = () => makeHarness({ store: h.store, storeReadOnly: true, forcedReadOnly: true, writesEnabled: false, now: () => new Date(at(31)) });
+
+    expect(await reader().engine.unreadPrKeys()).toEqual([pr.key]);
+    await h.engine.setGitHubWrites(true);
+    expect(await reader().engine.unreadPrKeys()).toEqual([]);
   });
 
   it('shows it unread once the quiet mark-read failed', async () => {

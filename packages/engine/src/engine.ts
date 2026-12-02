@@ -161,8 +161,8 @@ import { TileActions } from './actions/tile-actions.ts';
 import { OpenedReads } from './actions/opened-reads.ts';
 import type { AgentCallLog } from './agent-call-log.ts';
 import { AutoSyncSchedule } from './auto-sync.ts';
-import { Board } from './board.ts';
-import { holdUnreadWith } from './unread-holds.ts';
+import { Board, BOARD_REUSE_MS } from './board.ts';
+import { HoldExpiry, holdUnreadWith, readerHoldConditions } from './unread-holds.ts';
 import { pendingGlanceKeys } from './glance-inputs.ts';
 import { changeTopicStatus } from './topic-status.ts';
 import { CatchUpCap } from './catch-up/catch-up-cap.ts';
@@ -400,6 +400,8 @@ export class Engine implements EngineService {
   private readonly clickedReadRetry: ClickedReadRetry;
   private readonly outsideProposals: OutsideProposals;
   private readonly prNotes: PrNotes;
+  /** Counts unread holds that ran out (DESIGN.md "Hold until checked"), so the views refetch then. */
+  private readonly holdExpiry: HoldExpiry;
   private readonly teamMembers: TeamMembers;
   private readonly teamRoles: TeamRoleKeeper;
   /** The last queued team role flip; `setTeamRole` chains on it. */
@@ -587,10 +589,13 @@ export class Engine implements EngineService {
     const lineLog = deps.syncLog ?? ((line: string) => console.log(line));
     this.catchUpCap = new CatchUpCap(deps.catchUpCallsPerDay ?? 0, now);
     // Hold unread until checked (2026-12-02): every Board of this store shows a GitHub-unread thread as read while PostPile checks it.
-    holdUnreadWith(store, () => ({
-      writesLocked: !deps.writes.enabled(),
-      judgementComing: agentOff() === null && this.catchUpCap.remaining() > 0,
-    }));
+    // A read-only reader next to the app (the MCP server) has no writer or catch-up of its own: it reads the app's.
+    holdUnreadWith(store, () =>
+      deps.storeReadOnly === true
+        ? readerHoldConditions(store)
+        : { writesLocked: !deps.writes.enabled(), judgementComing: agentOff() === null && this.catchUpCap.remaining() > 0 },
+    );
+    this.holdExpiry = new HoldExpiry(store, now, BOARD_REUSE_MS);
     this.scoutIntro = new ScoutIntro({
       store,
       agent: deps.agent,
@@ -1204,7 +1209,7 @@ export class Engine implements EngineService {
     const poll = this.livePoller?.currentStatus() ?? OFF_POLL_STATUS;
     return {
       ...poll,
-      changeCount: poll.changeCount + this.writeRefreshesDone + this.deps.markReadQueue.mirrored() + this.syncsDone + this.clickedReadRetry.decided() + this.cleanup.changeCount() + this.prNotes.changes() + this.agentMarkRead.changes() + this.scoutActions.changes() + this.deps.pendingWrites.changes(),
+      changeCount: poll.changeCount + this.writeRefreshesDone + this.deps.markReadQueue.mirrored() + this.syncsDone + this.clickedReadRetry.decided() + this.cleanup.changeCount() + this.prNotes.changes() + this.agentMarkRead.changes() + this.scoutActions.changes() + this.deps.pendingWrites.changes() + this.holdExpiry.changes(),
       syncRunning: this.syncing !== null,
       nextAutoSyncAt: this.autoSync?.nextSyncAt() ?? null,
       nextAutoSyncIsBacklog: this.autoSync?.nextSyncIsBacklog() ?? false,

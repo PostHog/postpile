@@ -61,6 +61,29 @@ export class ActionLogRepo {
     return all<ActionLogRow>(this.db, 'SELECT * FROM action_log WHERE origin = ? AND at > ? ORDER BY id DESC', origin, since).map(toEntry);
   }
 
+  /**
+   * The newest entry of one origin and action for each of these threads,
+   * by thread id; threads without one are left out. One lookup per thread
+   * on the thread_id index, so the cost grows with the threads asked, not
+   * with the log.
+   */
+  newestForThreads(threadIds: string[], origin: ActionOrigin, action: LoggedAction): Map<string, ActionLogEntry> {
+    const result = new Map<string, ActionLogEntry>();
+    for (const threadId of threadIds) {
+      const [row] = all<ActionLogRow>(
+        this.db,
+        'SELECT * FROM action_log WHERE thread_id = ? AND origin = ? AND action = ? ORDER BY id DESC LIMIT 1',
+        threadId,
+        origin,
+        action,
+      );
+      if (row) {
+        result.set(threadId, toEntry(row));
+      }
+    }
+    return result;
+  }
+
   /** The newest entry per thread id. */
   latestByThread(): Map<string, ActionLogEntry> {
     const rows = all<ActionLogRow>(

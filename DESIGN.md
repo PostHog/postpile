@@ -6615,8 +6615,17 @@ judgement will come); the newest quiet mark-read of the thread since its
 last read failed (action log); or the hold has lasted longer than
 `UNREAD_HOLD_MINUTES` (60), counted from the oldest unread activity
 PostPile knows of (the oldest event by someone else since the last look,
-else the thread's `updated_at`). By then a full sync ran and the catch-up
-had several turns, so a hold still standing means something is stuck.
+else the thread's `updated_at`). An unchecked thread counts from the last
+chance PostPile had to check it instead, the newer of its last read and
+the snapshot's fetch (`updated_at` only when both are missing): new
+notifications keep moving `updated_at`, and a fetch that keeps failing
+must still run into the cap (PostHog Review on #237). By then a full sync
+ran and the catch-up had several turns, so a hold still standing means
+something is stuck. A hold that runs out with no other news changes
+nothing in the store, so the engine notes the earliest hold deadline of
+the Boards it builds and bumps the live status's `changeCount` once it
+passed (`HoldExpiry`, after the Board cache's 5 s); the renderer and the
+Dock badge refetch on that as on poll news.
 
 Display only: PostPile writes no read state of its own, GitHub stays the
 source of truth, and the hold only ever shows a GitHub-unread thread as
@@ -6625,10 +6634,17 @@ read for a while, never a GitHub-read thread as unread. The engine's Board
 `holdUnreadWith`) feeds the held thread as read to everything that turns a
 thread into an unread tile: tile state, unread dots and counts on tiles,
 topics and the sidebar, the Dock badge, the NEW pill, `PrSummary`'s Mark
-read and "Not done yet" dot, the PR pane (its quiet events count as seen,
-so no unseen dot and nothing new), and the MCP reads, which read the same
-views. Mac pings come from loud, addressed news, which is never held. The
-rules (quiet reads, retire gate, revive) still read GitHub's own threads.
+read and "Not done yet" dot, the PR pane (its quiet events count as seen
+for the activity dots and "New since you looked"; `PrDetail.unread` and
+mark_read's `seenThrough` keep the stored events, since they say what a
+mark-read would mark seen), and the MCP reads, which read the same views.
+The MCP server opens the store read-only and builds no writer, so its
+engine reads the app's stored writes choice ("on" unlocks) and assumes a
+judgement will come, as it does in the app most of the time
+(`readerHoldConditions`). Mac pings come from loud, addressed news, which
+is never held. The rules (quiet reads, retire gate, revive) still read
+GitHub's own threads. The newest quiet mark-read per thread is looked up by
+`thread_id` (indexed), not by scanning the action log.
 The notifications debug view marks a held thread "held" with the reason
 (`NotificationDebugRow.unreadHold`). The fake engine holds nothing.
 
