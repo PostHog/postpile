@@ -1116,7 +1116,11 @@ the reasons and does not flip back:
    or just "merged without team-devex review". Owner: before the merge, Look
    closer is about specific risks and design traps; after it, only wrong
    assumptions, design issues and architecture. Before, LOOK_CLOSER meant
-   "what they would have pushed back on".
+   "what they would have pushed back on". Every glance hash shape of a
+   merged PR carries the rule's version last (`MERGED_GLANCE_RULE_VERSION`,
+   m1), so merged PRs that want a glance are judged again by the new rule
+   once, while open PRs' hashes stay byte-identical and their glances are
+   not rewritten (`GLANCE_PROMPT_VERSION` stays g3).
    *No verdict from before the merge* (2026-12-02): a glance written at or
    before `mergedAt` answered "can this be approved?" ("Approve if…",
    "re-review the workflow changes, then re-approve"). On a merged PR it is

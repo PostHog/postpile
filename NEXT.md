@@ -1964,6 +1964,9 @@ the app meanwhile.
   by someone else and a personal ask after the close. Why: about 20 merged
   PRs a day, and on a DB copy all 271 post-merge glances waited for a
   manual Mark read, two thirds of the Look closer reasons pre-merge checks.
+  Existing post-merge glances are re-judged once: merged PRs' glance hashes
+  carry `MERGED_GLANCE_RULE_VERSION` (m1); open PRs' hashes are unchanged,
+  so their glances are not rewritten.
 
 - **Hard CODEOWNERS requests rank and say so** (2026-12-01, owner; DESIGN.md
   "Picked, pulled in or routed" point 5). A team request is hard when

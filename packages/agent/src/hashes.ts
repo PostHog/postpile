@@ -204,6 +204,18 @@ function declaredParentPart(item: GlanceBatchItem): unknown[] {
   return item.dependsOn ? [...parts, { dependsOn: item.dependsOn }] : parts;
 }
 
+/**
+ * Version of the after-the-fact verdict rule (`MERGED_VERDICT_RULE`). m1
+ * (2026-12-02): Look closer after a merge only for wrong assumptions,
+ * design or architecture issues and loosened rules.
+ */
+export const MERGED_GLANCE_RULE_VERSION = 'm1';
+
+/** Merged PRs only, last in every hash shape: their old glances get re-judged by the new rule, open PRs' hashes stay byte-identical. */
+function mergedRulePart(item: GlanceBatchItem): unknown[] {
+  return item.pr.state === 'MERGED' ? [{ mergedRule: MERGED_GLANCE_RULE_VERSION }] : [];
+}
+
 /** The glance hash's shape since 2026-10-05, over the given discussion. */
 function glanceHash(input: GlanceBatchInput, item: GlanceBatchItem, discussion: GlanceDiscussion): string {
   const ownFeedback = input.context.recentFeedback.filter((f) => f.prKey === item.pr.key).map((f) => f.id);
@@ -226,6 +238,7 @@ function glanceHash(input: GlanceBatchInput, item: GlanceBatchItem, discussion: 
     ownFeedback,
     commentEdits,
     ...declaredParentPart(item),
+    ...mergedRulePart(item),
   );
 }
 
@@ -278,5 +291,6 @@ export function legacyGlanceItemInputHash(input: GlanceBatchInput, item: GlanceB
     input.context.standingRules,
     ownFeedback,
     ...declaredParentPart(item),
+    ...mergedRulePart(item),
   );
 }
