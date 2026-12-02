@@ -38,7 +38,7 @@ describe('Handled quietly: the full sync marks bot-only threads read', () => {
         outcome: 'github',
         threadId: threadFor(pr).id,
         prKey: pr.key,
-        detail: 'only bot activity since your last read: github-actions[bot]',
+        detail: 'only bots and pushes since your last read: github-actions[bot]',
       }),
     ]);
     expect(h.store.notifications.getByPrKeys([pr.key]).get(pr.key)?.unread).toBe(false);
@@ -250,7 +250,7 @@ describe('Handled quietly: the live poll marks bot-only threads read in the cycl
 
     expect(cycle).toMatchObject({ kind: 'done', notModified: false, prsUpdated: 1 });
     expect(h.writer.calls).toEqual([`markThreadRead ${threadFor(pr).id}`]);
-    expect(quietRows(h)).toEqual([expect.objectContaining({ prKey: pr.key, detail: 'only bot activity since your last read: github-actions[bot]' })]);
+    expect(quietRows(h)).toEqual([expect.objectContaining({ prKey: pr.key, detail: 'only bots and pushes since your last read: github-actions[bot]' })]);
     expect(h.store.notifications.getByPrKeys([pr.key]).get(pr.key)?.unread).toBe(false);
   });
 

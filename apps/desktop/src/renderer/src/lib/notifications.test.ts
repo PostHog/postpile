@@ -22,6 +22,8 @@ function row(thread: Partial<NotificationThread>, landing: NotificationLanding =
     lastAction: null,
     decidedBy: null,
     pingDecisions: [],
+    unreadHold: null,
+    unreadHoldText: null,
   };
 }
 
@@ -117,10 +119,16 @@ describe('quiet mark-reads and ping decisions', () => {
   const now = new Date('2026-09-27T12:00:00Z');
 
   it('says PostPile marked it read because only bots acted since the last read', () => {
-    const quiet = entry({ origin: 'quiet', outcome: 'github', batch: null, detail: 'only bot activity since your last read: trunk-io[bot], CI' });
+    const quiet = entry({ origin: 'quiet', outcome: 'github', batch: null, detail: 'only bots and pushes since your last read: trunk-io[bot], CI' });
     const line = actionLine({ ...row({ unread: false }), lastAction: quiet }, now);
-    expect(line).toMatchObject({ text: 'marked read by PostPile: only bot activity since your last read · 2h ago', tone: 'app' });
+    expect(line).toMatchObject({ text: 'marked read by PostPile: only bots and pushes since your last read · 2h ago', tone: 'app' });
     expect(line?.title).toContain('trunk-io[bot], CI');
+  });
+
+  it('words a bot-only mark-read logged before pushes counted like bots (2026-12-02) the same way', () => {
+    const quiet = entry({ origin: 'quiet', outcome: 'github', batch: null, detail: 'only bot activity since your last read: trunk-io[bot]' });
+    const line = actionLine({ ...row({ unread: false }), lastAction: quiet }, now);
+    expect(line).toMatchObject({ text: 'marked read by PostPile: only bots and pushes since your last read · 2h ago' });
   });
 
   it('says what the user did when that was the reason', () => {

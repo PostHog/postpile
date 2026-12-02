@@ -1607,6 +1607,9 @@ export class FakeEngine implements EngineService {
           recentEvents: key === null ? [] : debugEventLines(this.eventsOf(key)),
           ...actionTrail(actions, thread.id, key),
           pingDecisions: decisions.get(thread.id) ?? [],
+          // The sample holds nothing back: its tiles show GitHub's unread state as the fake queue left it.
+          unreadHold: null,
+          unreadHoldText: null,
         };
       });
   }

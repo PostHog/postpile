@@ -13,6 +13,8 @@ import {
   type PingDecision,
   type PrKey,
   type QuietReadView,
+  type UnreadHold,
+  unreadHoldText,
 } from '@postpile/core';
 import { UNSORTED_TOPIC_ID, type Board } from './board.ts';
 
@@ -48,6 +50,11 @@ export function landingOf(board: Board | null, key: PrKey | null): NotificationL
   };
 }
 
+/** The thread's unread hold, when it is the thread the Board holds for the PR (its newest). */
+function holdOf(board: Board, key: PrKey, thread: NotificationThread): UnreadHold | null {
+  return board.threads.get(key)?.id === thread.id ? board.unreadHoldOf(key) : null;
+}
+
 /**
  * The stored notification threads as GitHub sent them (the caller passes them
  * newest first), each with where it landed, its PR's newest events and the
@@ -62,6 +69,7 @@ export function debugNotificationRows(
 ): NotificationDebugRow[] {
   return threads.map((thread) => {
     const key = threadPrKey(thread);
+    const hold = key === null ? null : holdOf(boardFor(key), key, thread);
     return {
       thread,
       prKey: key,
@@ -69,6 +77,8 @@ export function debugNotificationRows(
       recentEvents: key === null ? [] : debugEventLines(boardFor(key).events.get(key) ?? []),
       ...actionTrail(actions, thread.id, key),
       pingDecisions: decisions.get(thread.id) ?? [],
+      unreadHold: hold,
+      unreadHoldText: hold === null ? null : unreadHoldText(hold),
     };
   });
 }

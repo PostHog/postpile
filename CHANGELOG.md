@@ -2,6 +2,13 @@
 
 Notable changes per release. Versions follow semver. PostPile is alpha software: each release counts the minor version up (0.2.0, 0.3.0), quick fixes bump the patch (0.2.1). The first build was 0.1.0-alpha.0; later versions drop the `-alpha` suffix.
 
+## Unreleased
+
+### Changed
+
+- Unread no longer flickers. When a bot comments or someone pushes, PostPile keeps showing the thread as read while it checks the new activity, instead of showing it unread for a minute until it is cleared. Anything that needs you (a question, a mention, a review request, your move, loud news) still shows unread right away, and so does everything while GitHub writes are locked. A teammate's quiet comment stays out of your list until the agent has had a look (usually within 15 minutes). The notifications view marks these threads "held" and says why.
+- Someone else's push no longer keeps a pull request unread on its own. A push after you requested changes still shows up as "addressed your changes: re-review".
+
 ## 0.35.0 (2026-12-02)
 
 ### Changed

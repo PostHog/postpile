@@ -162,6 +162,7 @@ import { OpenedReads } from './actions/opened-reads.ts';
 import type { AgentCallLog } from './agent-call-log.ts';
 import { AutoSyncSchedule } from './auto-sync.ts';
 import { Board } from './board.ts';
+import { holdUnreadWith } from './unread-holds.ts';
 import { pendingGlanceKeys } from './glance-inputs.ts';
 import { changeTopicStatus } from './topic-status.ts';
 import { CatchUpCap } from './catch-up/catch-up-cap.ts';
@@ -585,6 +586,11 @@ export class Engine implements EngineService {
     this.consolidationRun = new ConsolidationRun(runDeps);
     const lineLog = deps.syncLog ?? ((line: string) => console.log(line));
     this.catchUpCap = new CatchUpCap(deps.catchUpCallsPerDay ?? 0, now);
+    // Hold unread until checked (2026-12-02): every Board of this store shows a GitHub-unread thread as read while PostPile checks it.
+    holdUnreadWith(store, () => ({
+      writesLocked: !deps.writes.enabled(),
+      judgementComing: agentOff() === null && this.catchUpCap.remaining() > 0,
+    }));
     this.scoutIntro = new ScoutIntro({
       store,
       agent: deps.agent,

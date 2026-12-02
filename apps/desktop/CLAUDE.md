@@ -195,10 +195,12 @@ with agent, Recheck): while the agent is off or paused, disable it with
   no mark-unread, and the app never holds a read state GitHub doesn't have. Each row shows its last action log entry
   (`actionLine` in `lib/notifications.ts`); a read thread without one reads
   as "read on github.com or another client"; a quiet mark-read (origin
-  `quiet`) as "marked read by PostPile: only bot activity since your last
-  read", or with its reason ("you approved after it", "opened in
+  `quiet`) as "marked read by PostPile: only bots and pushes since your
+  last read", or with its reason ("you approved after it", "opened in
   PostPile"). Rows also show the newest ping decision (`pingDecisionLine`), the
-  expanded row the last three. Keep the tooltips honest about what reaches
+  expanded row the last three. A GitHub-unread thread PostPile holds as
+  read while it checks it reads "held" instead of "unread", with the
+  engine's `unreadHoldText` as a muted line (DESIGN.md "Hold until checked"). Keep the tooltips honest about what reaches
   GitHub.
 - "Handled quietly" (`HandledQuietlyPane`, pane `quiet`) is read only: the
   engine's own quiet mark-reads of the last 7 days with their reason

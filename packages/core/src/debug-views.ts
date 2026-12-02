@@ -3,6 +3,7 @@
 import type { ActionLogEntry } from './github-writes.ts';
 import type { PingDecision } from './pings.ts';
 import type { EventKind, IsoTime, Loudness, NotificationThread, PrKey, TileStateKind } from './types.ts';
+import type { UnreadHold } from './unread-hold.ts';
 
 /** Rows the debug endpoint returns when the request names no limit, and at most. */
 export const DEBUG_NOTIFICATIONS_DEFAULT_LIMIT = 200;
@@ -72,4 +73,12 @@ export interface NotificationDebugRow {
    * newest first, at most DEBUG_PING_DECISIONS_PER_THREAD.
    */
   pingDecisions: PingDecision[];
+  /**
+   * For a PR thread GitHub has unread: whether PostPile holds it as read
+   * while it checks it, and why, or why it shows unread (`unreadHold`).
+   * Null for a read thread, a thread that is not a PR's, or a PR not synced.
+   */
+  unreadHold: UnreadHold | null;
+  /** `unreadHold` in words (`unreadHoldText`): "held as read: not fetched since its newest activity". */
+  unreadHoldText: string | null;
 }

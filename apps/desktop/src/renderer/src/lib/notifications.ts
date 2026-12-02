@@ -138,8 +138,9 @@ export interface ActionLine {
   title: string;
 }
 
-/** Detail of a bot-only quiet mark-read (core `quietReadDetail`), before the bot names. */
-const QUIET_BOTS_PREFIX = 'only bot activity since your last read';
+/** Detail of a bot-only quiet mark-read (core `quietReadDetail`), before the names; the old wording until 2026-12-02 too. */
+const QUIET_BOTS_PREFIX = 'only bots and pushes since your last read';
+const OLD_QUIET_BOTS_PREFIX = 'only bot activity since your last read';
 
 /** Detail of a mark-read GitHub did not take ("GitHub didn't take it: <reason>; still unread"). */
 const NOT_TAKEN_PREFIX = "GitHub didn't take it";
@@ -150,7 +151,8 @@ function markReadText(last: ActionLogEntry, decidedBy: ActionLogEntry | null): {
     case 'github':
       if (last.origin === 'quiet') {
         // Handled quietly: the detail names the bots, or says what the user did ("you approved after it", "opened in PostPile").
-        const why = last.detail.startsWith(QUIET_BOTS_PREFIX) ? 'only bot activity since your last read' : last.detail;
+        const bots = last.detail.startsWith(QUIET_BOTS_PREFIX) || last.detail.startsWith(OLD_QUIET_BOTS_PREFIX);
+        const why = bots ? QUIET_BOTS_PREFIX : last.detail;
         return { text: `marked read by PostPile: ${why}`, tone: 'app' };
       }
       if (last.origin === 'queue' && decidedBy) {

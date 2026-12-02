@@ -361,9 +361,15 @@ describe('judgedReadCheck', () => {
 describe('quiet read detail', () => {
   it('round-trips the bot names through the action log detail', () => {
     const detail = quietReadDetail(['trunk-io[bot]', 'vercel[bot]']);
-    expect(detail).toBe('only bot activity since your last read: trunk-io[bot], vercel[bot]');
+    expect(detail).toBe('only bots and pushes since your last read: trunk-io[bot], vercel[bot]');
     expect(botsFromQuietDetail(detail)).toEqual(['trunk-io[bot]', 'vercel[bot]']);
     expect(botsFromQuietDetail('already read on GitHub')).toEqual([]);
+  });
+
+  it('still reads back the bot names of log rows written before pushes counted like bots (2026-12-02)', () => {
+    expect(botsFromQuietDetail('only bot activity since your last read: trunk-io[bot], CI')).toEqual(['trunk-io[bot]', 'CI']);
+    expect(actorsFromQuietDetail('only bot activity on your PR, never read: coderabbitai[bot]')).toEqual(['coderabbitai[bot]']);
+    expect(quietReasonFromDetail('only bot activity since your last read: trunk-io[bot]')).toBe('bots');
   });
 
   it('round-trips the other reasons, and reads any other detail as bots', () => {
@@ -577,7 +583,7 @@ describe('own PRs: only people keep them unread (2026-11-30)', () => {
 
   it('writes and reads back its own log detail as a bots reason', () => {
     const detail = ownNeverReadDetail(['coderabbitai[bot]', 'trunk-io[bot]']);
-    expect(detail).toBe('only bot activity on your PR, never read: coderabbitai[bot], trunk-io[bot]');
+    expect(detail).toBe('only bots and pushes on your PR, never read: coderabbitai[bot], trunk-io[bot]');
     expect(quietReasonFromDetail(detail)).toBe('bots');
     expect(botsFromQuietDetail(detail)).toEqual(['coderabbitai[bot]', 'trunk-io[bot]']);
     expect(actorsFromQuietDetail(detail)).toEqual(['coderabbitai[bot]', 'trunk-io[bot]']);
@@ -765,5 +771,98 @@ describe('requestGoneReadCheck', () => {
     const mention = { ...input.thread, reason: 'mention' as const };
     expect(requestGoneReadCheck({ ...input, thread: mention })).toEqual({ kind: 'skip', why: 'not_requested' });
     expect(requestGoneReadCheck({ ...input, thread: { ...input.thread, lastReadAt: day(12, 13) } })).toEqual({ kind: 'skip', why: 'was_read' });
+  });
+});
+
+// Owner, 2026-12-02: "I'm honestly not sure about pushes ever qualifying."
+// A push by someone else counts like automation for the quiet reads; the
+// pushes that matter come through whose turn and loudness.
+describe('pushes count like bots (2026-12-02)', () => {
+  const teamPr = makePr({ number: 31, author: 'silas' });
+
+  function push(minute: number, actor = 'silas', kind: PrEvent['kind'] = 'commits_pushed'): PrEvent {
+    return makeEvent({ id: `push-${actor}-${minute}`, prKey: teamPr.key, kind, actor, isBot: false, at: at(minute), summary: `${actor} pushed` });
+  }
+
+  function pushed(events: PrEvent[]): QuietReadInput {
+    return {
+      thread: makeThreadFor(teamPr, { lastReadAt: at(20), updatedAt: at(40), unread: true, reason: 'review_requested' }),
+      pr: teamPr,
+      events,
+      userState: null,
+      viewer,
+      notYours: false,
+      prFetchedAt: at(45),
+    };
+  }
+
+  it('marks a thread that turned unread only because the author pushed, naming them', () => {
+    expect(quietReadCheck(pushed([push(30), push(31), botComment(35)]))).toEqual({ kind: 'mark', bots: ['silas', 'trunk-io[bot]'], neverRead: false });
+    expect(quietReadCheck(pushed([push(30, 'silas', 'force_pushed')])).kind).toBe('mark');
+    expect(quietReadCheck(pushed([push(30, 'silas', 'commits_after_approval')])).kind).toBe('mark');
+  });
+
+  it('still keeps it for a comment next to the push', () => {
+    const comment = makeEvent({ id: 'c', prKey: teamPr.key, kind: 'comment', actor: 'silas', at: at(32) });
+    expect(quietReadCheck(pushed([push(30), comment]))).toEqual({ kind: 'skip', why: 'human_activity' });
+  });
+
+  it('sends no push to the events agent: nothing waits for its judgement', () => {
+    expect(awaitsJudgement(push(30), teamPr, viewer)).toBe(false);
+    const comment = makeEvent({ id: 'c', prKey: teamPr.key, kind: 'comment', actor: 'silas', at: at(32) });
+    expect(awaitsJudgement(comment, teamPr, viewer)).toBe(true);
+  });
+
+  it('lets a push after the viewer acted pass the acted-after rule', () => {
+    const own = makeEvent({ id: 'own', prKey: teamPr.key, kind: 'comment', actor: viewer.login, at: at(25) });
+    const commented = { ...teamPr, comments: [makeComment({ id: 'own', author: viewer.login, createdAt: at(25) })] };
+    const input = { ...pushed([own, push(30)]), pr: commented };
+    expect(touchedReadCheck(input)).toEqual({ kind: 'mark', reason: 'replied' });
+  });
+
+  it('keeps a clicked Mark read unread for a push after the click: only the quiet reads count pushes like bots', () => {
+    const check = clickedReadCheck({ ...pushed([push(30)]), shownUpTo: at(25) });
+    expect(check.kind).toBe('keep');
+  });
+
+  // ada's PR: the viewer asked for changes at 15, last read at 20, ada pushed at 30.
+  function addressedPr(): Pr {
+    return makePr({
+      number: 212,
+      author: 'ada',
+      reviewDecision: 'CHANGES_REQUESTED',
+      commits: [makeCommit({ oid: 'c1', author: 'ada', committedAt: at(10) }), makeCommit({ oid: 'c2', author: 'ada', committedAt: at(30) })],
+      reviews: [makeReview({ id: 'mine', author: viewer.login, state: 'CHANGES_REQUESTED', submittedAt: at(15), commitOid: 'c1' })],
+      updatedAt: at(30),
+    });
+  }
+
+  function addressed(): QuietReadInput {
+    const adaPr = addressedPr();
+    return {
+      thread: makeThreadFor(adaPr, { lastReadAt: at(20), updatedAt: at(30), unread: true, reason: 'author' }),
+      pr: adaPr,
+      events: deriveEvents(adaPr, viewer, null),
+      userState: null,
+      viewer,
+      notYours: false,
+      prFetchedAt: at(45),
+    };
+  }
+
+  it('keeps a push that answers the viewer changes request unread: it is loud and a new re-review move', () => {
+    const input = addressed();
+    const answer = input.events.find((event) => event.sourceId === 'c2')!;
+    expect(answer.ruleLoudness).toBe('loud');
+    expect(prWhoseTurn({ pr: input.pr, events: input.events, userState: null, viewer, notYours: false })).toMatchObject({ kind: 'you', move: 're_review' });
+    expect(isNewYourMove(input, at(20))).toBe(true);
+    expect(quietReadCheck(input)).toEqual({ kind: 'skip', why: 'unseen_loud' });
+    expect(judgedReadCheck(input).kind).toBe('skip');
+  });
+
+  it('keeps it unread on the new move alone, once the loud push was seen in PostPile', () => {
+    const input = addressed();
+    const seen = input.events.map((event) => (event.sourceId === 'c2' ? { ...event, seenAt: at(32) } : event));
+    expect(quietReadCheck({ ...input, events: seen })).toEqual({ kind: 'skip', why: 'your_move' });
   });
 });

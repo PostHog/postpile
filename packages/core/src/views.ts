@@ -217,7 +217,7 @@ export interface PrSummary {
   /** Why a stale glance waits for the next sync instead of being rewritten when the PR is opened (`glanceRefreshBlockOf`); null when opening it does. */
   glanceRefreshBlock: GlanceRefreshBlock | null;
   unseenLoudEvents: number;
-  /** The PR's notification thread is unread on GitHub: its tile is unread, and the PR keeps a mark button even when done. */
+  /** The PR's notification thread is unread on GitHub: its tile is unread, and the PR keeps a mark button even when done. False while PostPile holds the thread as read to check it (DESIGN.md "Hold until checked"). */
   unreadOnGitHub: boolean;
   /**
    * Nothing is asked of the viewer on this PR and their change request does

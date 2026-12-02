@@ -134,6 +134,7 @@ import { placementOf } from './memory/placement.ts';
 import type { PromptContextSource } from './prompt-context.ts';
 import { pingClickTargetOnBoard, placeOnBoard } from './live/ping-target.ts';
 import { loadRepoSettings } from './repo-settings.ts';
+import { withHoldSeen } from './unread-holds.ts';
 import { loadViewer } from './viewer-meta.ts';
 import { OpenedReadInputs } from './writes/opened-read-inputs.ts';
 import { PrNotes } from './pr-notes.ts';
@@ -449,7 +450,8 @@ export class ReadModels {
           quietRepo: isPrInQuietRepo(pr.key, settings),
           repoLabel: repoLabels[index] ?? null,
           tileUnread,
-          unreadOnGitHub: board.threads.get(pr.key)?.unread === true,
+          // Unread as shown: a thread held while PostPile checks it reads as read (`Board.shownThreads`).
+          unreadOnGitHub: board.shownThreads().get(pr.key)?.unread === true,
           lastReadAt: board.threads.get(pr.key)?.lastReadAt ?? null,
           now: board.now,
           pendingWrite: pending.get(pr.key) ?? null,
@@ -607,7 +609,7 @@ export class ReadModels {
             loud: state.loud,
             unreadPrKeys: unreadPrKeysOf(
               state,
-              tile.members.map((member) => member.prKey).filter((key) => board.threads.get(key)?.unread === true),
+              tile.members.map((member) => member.prKey).filter((key) => board.shownThreads().get(key)?.unread === true),
             ),
             prStates: loudMembers.flatMap((member) => board.prs.get(member.prKey)?.state ?? []),
             move: topicMove(turn),
@@ -910,7 +912,9 @@ export class ReadModels {
     const scoutedRow = this.store.scoutedPrs.get(key);
     const tracked = board.threads.has(key) || board.found.has(key);
     // A PR only a scout holds reads seen through its scout seen boundary, like mark_read and the Scouted section.
-    const prEvents = scoutedRow && !tracked ? withScoutSeen(board.events.get(key) ?? [], scoutedRow.seenUpdatedAt) : (board.events.get(key) ?? []);
+    // A thread held while PostPile checks it shows as read: its quiet activity has no unseen dot and is not new (`withHoldSeen`).
+    const prEvents =
+      scoutedRow && !tracked ? withScoutSeen(board.events.get(key) ?? [], scoutedRow.seenUpdatedAt) : withHoldSeen(board.events.get(key) ?? [], board.unreadHoldOf(key), board.now);
     const events = prEvents.map(eventView);
     const viewer = loadViewer(this.store);
     const news = whatsNew(pr, prEvents, viewer);
@@ -926,7 +930,7 @@ export class ReadModels {
       pr: prPaneView(pr),
       status: prStatus(pr),
       fetchedAt: this.store.prs.fetchedAt(key),
-      activity: activityList(events, viewer, news?.anchor.at ?? null, full, board.threads.get(key) ?? null),
+      activity: activityList(events, viewer, news?.anchor.at ?? null, full, board.shownThreads().get(key) ?? null),
       whatsNew: news,
       glance,
       glanceStale: stale,

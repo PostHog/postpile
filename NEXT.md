@@ -1947,6 +1947,24 @@ the app meanwhile.
 
 ## Decided
 
+- **Hold unread until checked, pushes count like bots** (2026-12-02;
+  DESIGN.md "GitHub unread is PostPile unread" › Hold until checked,
+  "Handled quietly" › Pushes count like bots). Real cases that day: the
+  owner's own PR flickered unread 7 times in 20 minutes on bot bursts, and
+  a team review PR came back unread on the author's rebase push, waiting
+  for the events agent. (1) A push by someone else counts like automation
+  for the quiet reads. Owner: "I'm honestly not sure about pushes ever
+  qualifying." Pushes that matter keep the thread unread through loudness
+  and whose turn ("addressed your changes: re-review"; a dismissed approval
+  comes back as a review request). (2) A GitHub-unread thread shows as read
+  while PostPile checks it: not fetched since its newest activity, a quiet
+  read about to clear it, or people's quiet activity waiting for the events
+  agent on the normal catch-up cadence. Owner: "keep showing a thread as
+  read until PostPile has fetched the PR and confirmed the new activity
+  isn't bot-only", and on the judgement wait: "I can wait 15 min... it just
+  shouldn't show up until then". Never held with loud news, an ask or a new
+  move, writes locked, no judgement coming, a failed quiet write, or past
+  60 minutes. Display only; GitHub stays the source of truth.
 - **Merged and closed PR noise** (2026-12-02, owner: "I agree with your
   recommendation. all four!"; DESIGN.md "Merged without your review" rules
   4 and 5, "Asked after the merge" rule 3, "Handled quietly" › Merged with
