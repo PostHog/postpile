@@ -27,14 +27,14 @@ describe('mergedReadCheck', () => {
       viewer,
       notYours: false,
       prFetchedAt: at(50),
-      glance: { verdict: 'LOOKS_SAFE', createdAt: at(45) },
+      glance: { verdict: 'LOOKS_SAFE', createdAt: at(45), judgedState: 'MERGED' },
       ...overrides,
     };
   }
 
   it('marks a merge without your review whose glance after the merge looks safe or not yours', () => {
     expect(mergedReadCheck(mergedInput())).toEqual({ kind: 'mark' });
-    expect(mergedReadCheck(mergedInput({ glance: { verdict: 'NOT_YOURS', createdAt: at(45) } }))).toEqual({ kind: 'mark' });
+    expect(mergedReadCheck(mergedInput({ glance: { verdict: 'NOT_YOURS', createdAt: at(45), judgedState: 'MERGED' } }))).toEqual({ kind: 'mark' });
     // The bots-only rule still never clears it, also when a bot merged: only this rule does.
     const botMerge = { ...mergeWithoutYou, actor: 'trunk-io[bot]', isBot: true };
     expect(quietReadCheck(mergedInput({ events: [botMerge] }))).toEqual({ kind: 'skip', why: 'unseen_merge' });
@@ -47,13 +47,22 @@ describe('mergedReadCheck', () => {
   });
 
   it('never clears with a glance from before the merge, or without one', () => {
-    expect(mergedReadCheck(mergedInput({ glance: { verdict: 'LOOKS_SAFE', createdAt: at(30) } }))).toEqual({ kind: 'skip', why: 'pre_merge_glance' });
-    expect(mergedReadCheck(mergedInput({ glance: { verdict: 'LOOKS_SAFE', createdAt: at(40) } }))).toEqual({ kind: 'skip', why: 'pre_merge_glance' });
+    expect(mergedReadCheck(mergedInput({ glance: { verdict: 'LOOKS_SAFE', createdAt: at(30), judgedState: 'OPEN' } }))).toEqual({ kind: 'skip', why: 'pre_merge_glance' });
+    expect(mergedReadCheck(mergedInput({ glance: { verdict: 'LOOKS_SAFE', createdAt: at(40), judgedState: 'OPEN' } }))).toEqual({ kind: 'skip', why: 'pre_merge_glance' });
     expect(mergedReadCheck(mergedInput({ glance: null }))).toEqual({ kind: 'skip', why: 'no_glance' });
   });
 
+  it('never clears on a glance that judged the open PR but was stored after the merge (a run that started before it)', () => {
+    expect(mergedReadCheck(mergedInput({ glance: { verdict: 'LOOKS_SAFE', createdAt: at(45), judgedState: 'OPEN' } }))).toEqual({ kind: 'skip', why: 'pre_merge_glance' });
+  });
+
+  it('never clears on a glance that did not record what it judged, however late it was stored', () => {
+    expect(mergedReadCheck(mergedInput({ glance: { verdict: 'LOOKS_SAFE', createdAt: at(45), judgedState: null } }))).toEqual({ kind: 'skip', why: 'pre_merge_glance' });
+    expect(mergedReadCheck(mergedInput({ glance: { verdict: 'LOOKS_SAFE', createdAt: at(45) } }))).toEqual({ kind: 'skip', why: 'pre_merge_glance' });
+  });
+
   it('keeps a Look closer after the merge surfaced', () => {
-    expect(mergedReadCheck(mergedInput({ glance: { verdict: 'LOOK_CLOSER', createdAt: at(45) } }))).toEqual({ kind: 'skip', why: 'look_closer' });
+    expect(mergedReadCheck(mergedInput({ glance: { verdict: 'LOOK_CLOSER', createdAt: at(45), judgedState: 'MERGED' } }))).toEqual({ kind: 'skip', why: 'look_closer' });
   });
 
   it('leaves open, closed and read threads alone', () => {

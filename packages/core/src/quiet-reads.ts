@@ -550,7 +550,7 @@ export function requestGoneReadCheck(input: QuietReadInput): RequestGoneReadChec
 }
 
 /** What the merged rule reads of the PR's stored glance. */
-export type GlanceStamp = Pick<Glance, 'verdict' | 'createdAt'>;
+export type GlanceStamp = Pick<Glance, 'verdict' | 'createdAt' | 'judgedState'>;
 
 export interface MergedReadInput extends QuietReadInput {
   /** The PR's stored glance, stale or not; null without one. */
@@ -563,7 +563,7 @@ export interface MergedReadInput extends QuietReadInput {
  * - not_merged: the PR is open or closed without merging
  * - stale_snapshot: the stored PR snapshot is older than the thread's last update, or cut off at the query's caps
  * - no_glance: the PR has no glance
- * - pre_merge_glance: the glance was written before the merge, so it answered "approve?", not "follow up?"
+ * - pre_merge_glance: the glance did not judge the merged PR (it judged the open one, or did not record what it judged), so it answered "approve?", not "follow up?"
  * - look_closer: the glance after the merge says Look closer
  * - asked_after_merge: a person asked the user after the merge and waits for an answer (`askAfterMerge`)
  * - unseen_loud: unseen loud news on the PR besides the merge and the review requests of the user it settled
@@ -599,11 +599,13 @@ function settledByMerge(event: PrEvent, pr: Pr, viewer: Viewer, mergedAt: IsoTim
 
 /**
  * Whether PostPile may mark a merged PR's thread read on GitHub because its
- * glance, written after the merge, found nothing to follow up (Looks safe or
- * Not yours; DESIGN.md "Merged without your review" rule 5, 2026-12-02).
- * The only rule that clears an unseen merge without the user's review. A
- * glance from before the merge never clears: it answered whether to
- * approve. A person's ask after the merge, other unseen loud news (the
+ * glance, which judged the merged PR (`judgedState`), found nothing to
+ * follow up (Looks safe or Not yours; DESIGN.md "Merged without your
+ * review" rule 5, 2026-12-02). The only rule that clears an unseen merge
+ * without the user's review. A glance that judged the open PR never
+ * clears, even when stored after the merge (a run that started before
+ * it): it answered whether to approve. One that did not record what it
+ * judged (stored before 2026-12-02) never clears either. A person's ask after the merge, other unseen loud news (the
  * merge and the review requests it settled are not news here) and a
  * person's activity the events agent has not judged yet keep the thread
  * unread; the snapshot must cover the unread interval like every rule.
@@ -622,7 +624,7 @@ export function mergedReadCheck(input: MergedReadInput): MergedReadCheck {
   if (glance === null) {
     return { kind: 'skip', why: 'no_glance' };
   }
-  if (glance.createdAt <= pr.mergedAt) {
+  if (glance.judgedState !== 'MERGED') {
     return { kind: 'skip', why: 'pre_merge_glance' };
   }
   if (glance.verdict === 'LOOK_CLOSER') {

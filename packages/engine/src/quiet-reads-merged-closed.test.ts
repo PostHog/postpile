@@ -1,4 +1,4 @@
-import type { FullPr, Glance, Verdict } from '@postpile/core';
+import type { FullPr, Glance, PrState, Verdict } from '@postpile/core';
 import { at, makeComment, makePr, makeThreadFor, makeTimelineItem, viewer } from '@postpile/core/fixtures';
 import { describe, expect, it } from 'vitest';
 import { makeHarness, type Harness } from './testing/fakes.ts';
@@ -41,7 +41,7 @@ function threadOf(pr: FullPr) {
   return makeThreadFor(pr, { reason: 'review_requested', lastReadAt: null, updatedAt: at(31), unread: true });
 }
 
-function glanceFor(pr: FullPr, verdict: Verdict, createdAt: string): Glance {
+function glanceFor(pr: FullPr, verdict: Verdict, createdAt: string, judgedState: PrState | null = 'MERGED'): Glance {
   return {
     prKey: pr.key,
     verdict,
@@ -57,6 +57,7 @@ function glanceFor(pr: FullPr, verdict: Verdict, createdAt: string): Glance {
     createdAt,
     headOid: pr.headOid,
     basis: null,
+    judgedState,
   };
 }
 
@@ -97,11 +98,38 @@ describe('Handled quietly: merged PRs with nothing to follow up', () => {
 
   it('leaves it with a Look closer after the merge, a glance from before the merge, or none', async () => {
     const pr = mergedPr();
-    for (const glance of [glanceFor(pr, 'LOOK_CLOSER', at(40)), glanceFor(pr, 'LOOKS_SAFE', at(20)), null]) {
+    for (const glance of [glanceFor(pr, 'LOOK_CLOSER', at(40)), glanceFor(pr, 'LOOKS_SAFE', at(20), 'OPEN'), null]) {
       const h = await syncedWithGlance(pr, glance);
       expect(h.writer.calls).toEqual([]);
       expect(quietRows(h)).toEqual([]);
     }
+  });
+
+  it('leaves it when the glance judged the open PR but was stored after the merge, and hides that verdict', async () => {
+    const pr = mergedPr();
+    const raced = { ...glanceFor(pr, 'LOOKS_SAFE', at(40), 'OPEN'), forYou: 'Approve if the workflow change is scoped.' };
+    const h = await syncedWithGlance(pr, raced);
+
+    expect(h.writer.calls).toEqual([]);
+    expect((await h.engine.getPr(pr.key))?.glance).toBeNull();
+  });
+
+  it('leaves it when the glance did not record what it judged', async () => {
+    const pr = mergedPr();
+    const h = await syncedWithGlance(pr, glanceFor(pr, 'LOOKS_SAFE', at(40), null));
+
+    expect(h.writer.calls).toEqual([]);
+  });
+
+  it('stores the judged state with the glance', async () => {
+    const pr = mergedPr();
+    const h = makeHarness({ writesEnabled: false });
+    h.reader.addPr(pr, threadOf(pr));
+    await h.engine.sync({ maxAgentCalls: 0 });
+    h.store.glances.put(glanceFor(pr, 'LOOKS_SAFE', at(40), 'MERGED'));
+    expect(h.store.glances.get(pr.key)?.judgedState).toBe('MERGED');
+    h.store.glances.put(glanceFor(pr, 'LOOKS_SAFE', at(40), null));
+    expect(h.store.glances.get(pr.key)?.judgedState).toBeNull();
   });
 
   it('leaves it while a person asked the viewer after the merge', async () => {
@@ -131,7 +159,7 @@ describe('verdicts from before the merge', () => {
     const h = makeHarness({ writesEnabled: false });
     h.reader.addPr(pr, threadOf(pr));
     await h.engine.sync({ maxAgentCalls: 0 });
-    h.store.glances.put({ ...glanceFor(pr, 'LOOKS_SAFE', at(20)), forYou: 'Approve if the workflow change is scoped.' });
+    h.store.glances.put({ ...glanceFor(pr, 'LOOKS_SAFE', at(20), 'OPEN'), forYou: 'Approve if the workflow change is scoped.' });
 
     const before = await h.engine.getPr(pr.key);
     expect(before?.glance).toBeNull();

@@ -810,6 +810,13 @@ export interface Glance {
   headOid?: string | null;
   /** Which claims the agent checked. Missing or null on glances written before g3. */
   basis?: GlanceBasis | null;
+  /**
+   * The PR state the glance judged, from the snapshot in its prompt
+   * (2026-12-02). A run that started on the open PR can be stored after the
+   * merge, so `createdAt` alone cannot say whether it judged the merged PR.
+   * Missing or null on glances stored before it was recorded.
+   */
+  judgedState?: PrState | null;
 }
 
 // ---------------------------------------------------------------------------

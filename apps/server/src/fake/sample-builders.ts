@@ -312,6 +312,8 @@ export interface SampleGlanceInput {
   keyFiles?: KeyFile[];
   pullInReason?: string;
   basis?: GlanceBasis;
+  /** The PR state the glance judged; unset reads like a glance stored before it was recorded. */
+  judgedState?: PrState;
 }
 
 export function sampleGlance(clock: SampleClock, number: number, input: SampleGlanceInput): Glance {
@@ -329,6 +331,7 @@ export function sampleGlance(clock: SampleClock, number: number, input: SampleGl
     model: 'sample',
     createdAt: clock.hoursAgo(0),
     basis: input.basis ?? null,
+    judgedState: input.judgedState ?? null,
   };
 }
 

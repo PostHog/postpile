@@ -37,8 +37,8 @@ export interface PrSummaryInput {
   events: PrEvent[];
   /** The notification thread's reason, for the tier; null without a thread. */
   reason: NotificationReason | null;
-  /** The stored glance; with `createdAt`, a pre-merge one on a merged PR shows as none (`shownGlance`). */
-  glance: (Pick<Glance, 'verdict' | 'forYou' | 'risk'> & Partial<Pick<Glance, 'createdAt'>>) | null;
+  /** The stored glance; with `judgedState` or `createdAt`, a pre-merge one on a merged PR shows as none (`shownGlance`). */
+  glance: (Pick<Glance, 'verdict' | 'forYou' | 'risk'> & Partial<Pick<Glance, 'createdAt' | 'judgedState'>>) | null;
   glanceStale: boolean;
   glanceGap: GlanceGap | null;
   glanceState: GlanceState;

@@ -1121,9 +1121,14 @@ the reasons and does not flip back:
    m1), so merged PRs that want a glance are judged again by the new rule
    once, while open PRs' hashes stay byte-identical and their glances are
    not rewritten (`GLANCE_PROMPT_VERSION` stays g3).
-   *No verdict from before the merge* (2026-12-02): a glance written at or
-   before `mergedAt` answered "can this be approved?" ("Approve if…",
-   "re-review the workflow changes, then re-approve"). On a merged PR it is
+   *No verdict from before the merge* (2026-12-02): a glance that judged the
+   open PR answered "can this be approved?" ("Approve if…",
+   "re-review the workflow changes, then re-approve"). Each glance records
+   the PR state it judged (`Glance.judgedState`, `pr_glance.judged_state`,
+   migration 047, from the snapshot in its prompt): a run that started on
+   the open PR can be stored after the merge, so the write time alone is no
+   proof (PostHog Review bot on PR #235). Glances stored before that fall
+   back to `createdAt` at or before `mergedAt`. On a merged PR such a glance is
    stale for the glance job (`isPreMergeGlance`, `GlanceInputs.isCurrent`),
    so a merged PR that still wants a glance gets one after the fact, and the
    views never show its verdict or advice (`shownGlance`: tile row, reason
@@ -1138,7 +1143,7 @@ the reasons and does not flip back:
    queue, undo window and writes lock. Until 2026-12-02 PostPile never
    marked these read by itself: no quiet read, and no open-read without the
    user's pick. Since 2026-12-02 one quiet read does: a merged PR whose
-   glance was written after `mergedAt` and says LOOKS_SAFE or NOT_YOURS
+   glance judged the merged PR and says LOOKS_SAFE or NOT_YOURS
    ("Handled quietly" › Merged with nothing to follow up). Look closer ones
    stay surfaced and wait for the user's Mark read as before. Why: all 271
    post-merge glances on the DB copy (rule 4) waited for a manual Mark read,
@@ -8008,9 +8013,13 @@ Core `mergedReadCheck`, all of these:
 - GitHub has the thread unread and the PR is merged. Any merged PR, not
   only a merge without the user's review; the bots-only, acted-after and
   judged rules still skip an unseen merge without review.
-- The PR's stored glance was written after `mergedAt` and says LOOKS_SAFE
-  or NOT_YOURS. A glance from before the merge never clears (it answered
-  "approve?"), and Look closer stays surfaced.
+- The PR's stored glance judged the merged PR (`judgedState` MERGED) and
+  says LOOKS_SAFE or NOT_YOURS. A glance that judged the open PR never
+  clears, also when stored after the merge (a run that started before it;
+  it answered "approve?"). A glance without a recorded state (stored
+  before 2026-12-02) never clears either; the merged-rule hash version
+  (`MERGED_GLANCE_RULE_VERSION`) has those re-glanced anyway. Look closer
+  stays surfaced.
 - No person's ask after the merge that waits for an answer (`askAfterMerge`,
   "Asked after the merge").
 - No other unseen loud news. The merge itself and a review request of the
@@ -8026,8 +8035,8 @@ Core `mergedReadCheck`, all of these:
 Log detail "merged, glance found nothing to follow up"; Handled quietly
 says "merged, nothing to follow up". The mirror sees the events up to the
 thread's update, the `merged_without_review` event among them, so the tile
-is done. The engine passes the stored glance (verdict and `createdAt`, the
-`pr_glance.created_at` column) only for merged PRs with an unread thread.
+is done. The engine passes the stored glance (verdict, `createdAt` and
+`judgedState`) only for merged PRs with an unread thread.
 
 **Closed without merging** (Decided 2026-12-02). A PR closed without
 merging lands nothing, so it carries no risk (owner). Core

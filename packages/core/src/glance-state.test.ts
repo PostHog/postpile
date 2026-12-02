@@ -60,6 +60,14 @@ describe('isPreMergeGlance, shownGlance (2026-12-02)', () => {
     expect(isPreMergeGlance(merged, {})).toBe(false);
   });
 
+  it('reads the state the glance judged when it is recorded, whatever the write time', () => {
+    const late = '2026-09-29T13:00:00.000Z';
+    expect(isPreMergeGlance(merged, { createdAt: late, judgedState: 'OPEN' })).toBe(true);
+    expect(isPreMergeGlance(merged, { createdAt: late, judgedState: 'MERGED' })).toBe(false);
+    expect(isPreMergeGlance(merged, { createdAt: late, judgedState: null })).toBe(false);
+    expect(shownGlance(merged, { verdict: 'LOOKS_SAFE', createdAt: late, judgedState: 'OPEN' })).toBeNull();
+  });
+
   it('shows none in place of a pre-merge glance', () => {
     const before = { verdict: 'LOOKS_SAFE', createdAt: '2026-09-29T11:00:00.000Z' };
     const after = { verdict: 'LOOKS_SAFE', createdAt: '2026-09-29T13:00:00.000Z' };
