@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { glanceRefreshBlockOf, glanceStateOf, type GlanceStateInput } from './glance-state.ts';
+import { glanceRefreshBlockOf, glanceStateOf, isPreMergeGlance, shownGlance, type GlanceStateInput } from './glance-state.ts';
 
 const AT = '2026-09-29T10:00:00.000Z';
 
@@ -45,5 +45,26 @@ describe('glanceRefreshBlockOf', () => {
     expect(glanceRefreshBlockOf({ ...open, agentOff: true, catchUpOff: true })).toBe('agent_off');
     expect(glanceRefreshBlockOf({ ...open, catchUpOff: true, dailyCapSpent: true })).toBe('catch_up_off');
     expect(glanceRefreshBlockOf({ ...open, dailyCapSpent: true })).toBe('daily_cap');
+  });
+});
+
+describe('isPreMergeGlance, shownGlance (2026-12-02)', () => {
+  const merged = { state: 'MERGED' as const, mergedAt: '2026-09-29T12:00:00.000Z' };
+
+  it('is a glance written at or before the merge, on a merged PR only', () => {
+    expect(isPreMergeGlance(merged, { createdAt: '2026-09-29T11:00:00.000Z' })).toBe(true);
+    expect(isPreMergeGlance(merged, { createdAt: merged.mergedAt })).toBe(true);
+    expect(isPreMergeGlance(merged, { createdAt: '2026-09-29T13:00:00.000Z' })).toBe(false);
+    expect(isPreMergeGlance({ state: 'OPEN', mergedAt: null }, { createdAt: AT })).toBe(false);
+    expect(isPreMergeGlance({ state: 'CLOSED', mergedAt: null }, { createdAt: AT })).toBe(false);
+    expect(isPreMergeGlance(merged, {})).toBe(false);
+  });
+
+  it('shows none in place of a pre-merge glance', () => {
+    const before = { verdict: 'LOOKS_SAFE', createdAt: '2026-09-29T11:00:00.000Z' };
+    const after = { verdict: 'LOOKS_SAFE', createdAt: '2026-09-29T13:00:00.000Z' };
+    expect(shownGlance(merged, before)).toBeNull();
+    expect(shownGlance(merged, after)).toBe(after);
+    expect(shownGlance(merged, null)).toBeNull();
   });
 });

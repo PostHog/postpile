@@ -91,6 +91,12 @@ describe('glances on merged PRs', () => {
     expect(prWantsGlance(merged, [], { unread: true, reason: 'assign' })).toBe(true);
   });
 
+  it('glances a merged PR whose unread thread is a review request, also without a merge without your review (2026-12-02)', () => {
+    // An approval on an older head means no merge without your review, yet the thread still asks.
+    expect(prWantsGlance(merged, [], { unread: true, reason: 'review_requested' })).toBe(true);
+    expect(prWantsGlance(merged, [], { unread: false, reason: 'review_requested' })).toBe(false);
+  });
+
   it('leaves out read threads, subscriptions, state changes and closed PRs', () => {
     expect(prWantsGlance(merged, [], { unread: false, reason: 'mention' })).toBe(false);
     expect(prWantsGlance(merged, [], { unread: true, reason: 'subscribed' })).toBe(false);

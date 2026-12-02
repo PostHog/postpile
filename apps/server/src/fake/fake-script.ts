@@ -7,9 +7,11 @@
 // quiet reads clear threads only bots touched. Tiles, sections, whose turn
 // and the sidebar are worked out again by the core rules on the next read.
 import {
+  closedReadCheck,
   effectiveLoudness,
   judgedReadCheck,
   judgedReadDetail,
+  mergedReadCheck,
   nextTopicStatus,
   ownNeverReadDetail,
   quietReadCheck,
@@ -22,7 +24,7 @@ import {
   type FullPr,
   type NotificationThread,
   type PrKey,
-  type QuietReadInput,
+  type MergedReadInput,
   type ReviewState,
   type UserPrState,
   type Viewer,
@@ -122,9 +124,10 @@ interface StepChange {
 /**
  * Like the engine's quietDetail: the log detail when the rules may mark the
  * thread read (only bots since the last read, the user acted after it,
- * judged quiet, a review request gone), else null.
+ * judged quiet, a review request gone, merged with nothing to follow up,
+ * closed without merging), else null.
  */
-function quietDetail(input: QuietReadInput): string | null {
+function quietDetail(input: MergedReadInput): string | null {
   const bots = quietReadCheck(input);
   if (bots.kind === 'mark') {
     return bots.neverRead ? ownNeverReadDetail(bots.bots) : quietReadDetail(bots.bots);
@@ -138,7 +141,13 @@ function quietDetail(input: QuietReadInput): string | null {
     return judgedReadDetail(judged.actors);
   }
   const requestGone = requestGoneReadCheck(input);
-  return requestGone.kind === 'mark' ? requestGoneReadDetail(requestGone.actors) : null;
+  if (requestGone.kind === 'mark') {
+    return requestGoneReadDetail(requestGone.actors);
+  }
+  if (mergedReadCheck(input).kind === 'mark') {
+    return quietReasonDetail('merged_safe');
+  }
+  return closedReadCheck(input).kind === 'mark' ? quietReasonDetail('closed') : null;
 }
 
 /**
@@ -329,7 +338,7 @@ export class FakeScript {
   // What the engine runs after a poll stored news
   // ---------------------------------------------------------------------------
 
-  private quietInput(prKey: PrKey, thread: NotificationThread): QuietReadInput | null {
+  private quietInput(prKey: PrKey, thread: NotificationThread): MergedReadInput | null {
     const pr = this.host.data.prs.find((candidate) => candidate.key === prKey);
     if (!pr) {
       return null;
@@ -342,6 +351,7 @@ export class FakeScript {
       viewer: this.host.viewer(),
       notYours: this.host.notYours(prKey),
       prFetchedAt: this.host.fetchedAt(prKey),
+      glance: this.host.data.glances.find((glance) => glance.prKey === prKey) ?? null,
     };
   }
 

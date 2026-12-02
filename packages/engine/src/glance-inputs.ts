@@ -4,6 +4,7 @@ import {
   declaredParentOf,
   dependsOnNote,
   isBotTalk,
+  isPreMergeGlance,
   isTracked,
   prKey,
   prWantsGlance,
@@ -203,8 +204,9 @@ export class GlanceInputs {
 
   /**
    * Whether a stored glance still matches its input. Never depends on the
-   * other PRs in a batch. Older hash shapes still count, so updating the app
-   * regenerates no glance:
+   * other PRs in a batch. A glance written before a merged PR merged never
+   * does (`isPreMergeGlance`). Older hash shapes still count, so updating
+   * the app regenerates no glance:
    * - before 2026-10-06, bot talk counted as discussion: matched with the
    *   bot talk there was when the glance was written (DESIGN.md "Bot talk leaves agent work"
    *   › Glances written before)
@@ -216,6 +218,10 @@ export class GlanceInputs {
    */
   isCurrent(agent: AgentService, target: GlanceTarget, stored: Pick<Glance, 'inputHash' | 'createdAt'> | null | undefined): boolean {
     if (!stored) {
+      return false;
+    }
+    // Written before the merge, it answered "approve?"; a merged PR that still wants a glance gets one after the fact (2026-12-02).
+    if (isPreMergeGlance(target.item.pr, stored)) {
       return false;
     }
     if (stored.inputHash === this.itemHash(agent, target)) {

@@ -373,9 +373,11 @@ export function isUnseenMergeWithoutReview(event: PrEvent): boolean {
  * The thread reasons that name the user or their team: a merged PR whose
  * unread thread has one of these reached them in person, not as a
  * subscriber or a state change. GitHub's `team_mention` does not say which
- * team, so a routing team's mention counts too.
+ * team, so a routing team's mention counts too. `review_requested` since
+ * 2026-12-02: a PR the user approved on an older head has no merge without
+ * their review, and kept its "re-approve" glance from before the merge.
  */
-const NAMED_REASONS: readonly NotificationReason[] = ['mention', 'team_mention', 'assign'];
+const NAMED_REASONS: readonly NotificationReason[] = ['mention', 'team_mention', 'assign', 'review_requested'];
 
 /** A PR's notification thread as the glance rule reads it; null without a thread. */
 export type GlanceThread = Pick<NotificationThread, 'unread' | 'reason'> | null;
@@ -385,8 +387,9 @@ export type GlanceThread = Pick<NotificationThread, 'unread' | 'reason'> | null;
  * without the user's review is unseen ("worth a look after the fact?") or
  * while their unread thread names the user or their team (mention, team
  * mention, assign: 2026-10-26, owner test after a week away, most merged
- * PRs waiting there had reached them that way and got no glance). Closed
- * PRs and merged ones otherwise get none.
+ * PRs waiting there had reached them that way and got no glance; review
+ * requested since 2026-12-02). Closed PRs and merged ones otherwise get
+ * none.
  */
 export function prWantsGlance(pr: Pick<Pr, 'state'>, events: PrEvent[], thread: GlanceThread): boolean {
   if (pr.state === 'OPEN') {

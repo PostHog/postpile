@@ -44,7 +44,8 @@ function mergedPile(): FullPr[] {
 function harnessWith(prs: FullPr[], options: HarnessOptions = {}): Harness {
   const h = makeHarness({ catchUpGate: true, ...options });
   for (const pr of prs) {
-    h.reader.addPr(pr, makeThreadFor(pr));
+    // Merged PRs reach the pile as a subscriber: an unread review request thread on a merged PR wants a glance (2026-12-02).
+    h.reader.addPr(pr, makeThreadFor(pr, pr.state === 'MERGED' ? { reason: 'subscribed' } : {}));
   }
   return h;
 }

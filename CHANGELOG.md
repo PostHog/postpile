@@ -2,6 +2,17 @@
 
 Notable changes per release. Versions follow semver. PostPile is alpha software: each release counts the minor version up (0.2.0, 0.3.0), quick fixes bump the patch (0.2.1). The first build was 0.1.0-alpha.0; later versions drop the `-alpha` suffix.
 
+## Unreleased
+
+### Changed
+
+- Fewer merged and closed pull requests wait for you. A merged PR whose glance after the merge found nothing to follow up (Looks safe or Not yours) is now marked read on GitHub by PostPile and listed under "Handled quietly", also when it merged without your review. Look closer ones stay in your list, and so does a PR where someone asked you something after the merge. A PR closed without merging is marked read the same way, except your own PR closed by someone else, or a question to you after the close.
+- Glances on merged PRs now ask what is worth following up, not what to check before approving. Look closer after a merge means a wrong assumption, a design or architecture issue, or a loosened rule, and the glance says what to do about it (ask the author, a follow-up PR). A merge without your review, checks like timeouts or permissions, and missing tests read as Looks safe after the fact.
+
+### Fixed
+
+- A merged PR no longer shows advice from before the merge, such as "Approve if…" or "re-approve after…". A merged PR still waiting for your review gets a new glance after the merge instead.
+
 ## 0.34.0 (2026-12-01)
 
 ### Added

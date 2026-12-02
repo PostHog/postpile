@@ -120,6 +120,25 @@ export function glanceSections(input: GlanceBatchInput): string {
 }
 
 /**
+ * The verdict for a PR that already merged (DESIGN.md "Merged without your
+ * review" rule 4, 2026-12-02). Before the merge Look closer is about
+ * specific risks and design traps; after it only a wrong assumption, a
+ * design or architecture issue, or a loosened rule is worth following up.
+ * Two thirds of post-merge Look closer reasons on a DB copy were pre-merge
+ * checks ("confirm the permission is scoped", "check timeouts") or just
+ * "merged without your review", which nobody acts on after the fact.
+ */
+export const MERGED_VERDICT_RULE = `  For a PR that already merged (its state above says merged), judge after the fact: the code
+  is in, so the checks before approving no longer apply. LOOK_CLOSER only for:
+  a wrong assumption the code now rests on; a design or architecture issue (contracts,
+  boundaries, layout, a new pattern others will copy); a rule or convention that got loosened
+  (baselines, lint rules, isolation). Not on its own: merging without this user's review,
+  implementation checks (permissions, timeouts, whether something publishes or deploys), or
+  missing tests: those are LOOKS_SAFE after the merge. With LOOK_CLOSER, forYou names the
+  follow-up (ask the author about X, a follow-up PR for Y), never "skim the diff" or a check
+  before approving. LOOKS_SAFE means nothing to follow up. NOT_YOURS as above.`;
+
+/**
  * The glance fields, word limits and rules, the same in the glance batch
  * and the topic digest.
  */
@@ -129,10 +148,8 @@ so stay under the word limits:
 - verdict: LOOKS_SAFE means a reasonable reviewer could approve from this summary alone.
   LOOK_CLOSER means something deserves a real read first: open concerns, risky changes, or a
   description that does not explain the change. NOT_YOURS means the change is clearly outside
-  what this user should sign off, judged by their instructions above. For a PR that already
-  merged without this user's review, judge after the fact: LOOK_CLOSER means they should look
-  now (say in forYou what they would have pushed back on), LOOKS_SAFE means nothing to follow up,
-  NOT_YOURS as above.
+  what this user should sign off, judged by their instructions above.
+${MERGED_VERDICT_RULE}
 - forYou: one or two sentences on what this PR means for this user specifically, written
   against their own instructions and what they care about in this topic. Say what they should
   do. Max 40 words.

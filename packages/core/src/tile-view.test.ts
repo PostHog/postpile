@@ -60,6 +60,16 @@ describe('buildPrSummary: done, turn and afterRead per PR', () => {
     expect(notYours.afterRead.done).toBe(true);
   });
 
+  it('never shows a verdict from before the merge on a merged PR, but keeps reading its NOT_YOURS (2026-12-02)', () => {
+    const merged = makePr({ author: 'ada', state: 'MERGED', mergedAt: at(40), mergedBy: 'ada' });
+    const before = { verdict: 'LOOKS_SAFE' as const, forYou: 'Approve if the workflow change is scoped.', risk: 'low', createdAt: at(30) };
+    expect(buildPrSummary(summaryInput(merged, [], { glance: before }))).toMatchObject({ verdict: null, forYou: null });
+    const after = { ...before, forYou: 'Nothing to follow up.', createdAt: at(45) };
+    expect(buildPrSummary(summaryInput(merged, [], { glance: after }))).toMatchObject({ verdict: 'LOOKS_SAFE', forYou: 'Nothing to follow up.' });
+    const open = makePr({ author: 'ada' });
+    expect(buildPrSummary(summaryInput(open, [], { glance: before })).verdict).toBe('LOOKS_SAFE');
+  });
+
   it('never calls a pulled-in stack layer done after a mark-read', () => {
     const pr = makePr({ author: 'ada' });
     const layer = buildPrSummary(summaryInput(pr, [comment], { member: { prKey: pr.key, provenance: { kind: 'pulled_in', reason: 'stack layer' } } }));

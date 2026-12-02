@@ -54,7 +54,7 @@ export function specHighestRisk(risks: BackedRisk[]): BackedRisk {
 /**
  * A glance is wanted on an open PR, and on a merged one while a merge
  * without the viewer's review is unseen (event not seen, not muted) or its
- * unread thread came as a mention, team mention or assignment.
+ * unread thread came as a mention, team mention, assignment or review request (2026-12-02).
  */
 function specGlanceWanted(board: PropertyBoard, key: PrKey): boolean {
   const state = fullPrOf(board, key).state;
@@ -65,7 +65,7 @@ function specGlanceWanted(board: PropertyBoard, key: PrKey): boolean {
     return false;
   }
   const thread = board.threads.get(key);
-  const named = thread !== undefined && thread.unread && ['mention', 'team_mention', 'assign'].includes(thread.reason);
+  const named = thread !== undefined && thread.unread && ['mention', 'team_mention', 'assign', 'review_requested'].includes(thread.reason);
   return named || eventsOf(board, key).some(isUnseenMergeWithoutViewer);
 }
 

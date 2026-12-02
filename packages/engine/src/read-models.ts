@@ -117,6 +117,7 @@ import {
   type ScoutFollowState,
   type ScoutListItem,
   type TileScout,
+  shownGlance,
 } from '@postpile/core';
 import type { AgentService } from '@postpile/agent';
 import type { Store } from '@postpile/store';
@@ -428,8 +429,10 @@ export class ReadModels {
       if (!pr) {
         return [];
       }
+      // The row reads the stored glance (its NOT_YOURS still counts); a pre-merge one shows as none (`shownGlance`).
       const glance = glances.get(pr.key) ?? null;
-      const gap = this.glanceGap(pr.key, glance !== null);
+      const hasGlance = shownGlance(pr, glance) !== null;
+      const gap = this.glanceGap(pr.key, hasGlance);
       return [
         {
           pr,
@@ -441,7 +444,7 @@ export class ReadModels {
           glance,
           glanceStale: stale.has(pr.key),
           glanceGap: gap,
-          glanceState: this.glanceState(board, pr.key, { hasGlance: glance !== null, stale: stale.has(pr.key), gap, wanted }),
+          glanceState: this.glanceState(board, pr.key, { hasGlance, stale: stale.has(pr.key), gap, wanted }),
           glanceRefreshBlock: this.glanceRefreshBlock(pr.key, wanted),
           quietRepo: isPrInQuietRepo(pr.key, settings),
           repoLabel: repoLabels[index] ?? null,
@@ -899,7 +902,8 @@ export class ReadModels {
     if (!pr) {
       return null;
     }
-    const glance = this.store.glances.get(key);
+    // A verdict from before the merge answered "approve?": a merged PR's pane never shows it (2026-12-02).
+    const glance = shownGlance(pr, this.store.glances.get(key));
     const scoutTopicIdOfPr = board.scoutTopicIdOf(key);
     const holding = scoutTopicIdOfPr === null ? board.allTiles() : board.tilesForTopic(scoutTopicIdOfPr);
     const tileIds = new Set(holding.filter((tile) => tile.members.some((m) => m.prKey === key)).map((tile) => tile.id));

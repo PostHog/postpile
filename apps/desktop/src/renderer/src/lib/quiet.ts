@@ -22,9 +22,11 @@ const REASON_TEXT: Record<Exclude<QuietReason, 'bots' | 'judged' | 'request_gone
   reviewed: 'you reviewed after it',
   replied: 'you replied after it',
   opened: 'opened in PostPile',
+  merged_safe: 'merged, nothing to follow up',
+  closed: 'closed without merging',
 };
 
-/** "only trunk-io, CI", "nothing asked of you (lyra, CI)", "request gone, nothing asked of you (alice, CI)", "you approved after it", "opened in PostPile". */
+/** "only trunk-io, CI", "nothing asked of you (lyra, CI)", "request gone, nothing asked of you (alice, CI)", "you approved after it", "opened in PostPile", "closed without merging". */
 export function quietReasonText(item: Pick<QuietReadView, 'reason' | 'bots'>): string {
   if (item.reason === 'bots') {
     return `only ${botsText(item.bots)}`;

@@ -1,4 +1,22 @@
+import type { Glance, Pr } from './types.ts';
 import type { GlanceGap } from './views.ts';
+
+/**
+ * A glance written before the PR merged, on a merged PR: it answered "can
+ * this be approved?" ("Approve if…", "re-approve after…"), which no longer
+ * stands once the PR merged (2026-12-02). It is stale for the glance job,
+ * which rewrites it when the PR still wants a glance, and the views never
+ * show its verdict or advice (`shownGlance`). A glance without a write
+ * time (old test data) is never one.
+ */
+export function isPreMergeGlance(pr: Pick<Pr, 'state' | 'mergedAt'>, glance: Partial<Pick<Glance, 'createdAt'>>): boolean {
+  return pr.state === 'MERGED' && pr.mergedAt !== null && glance.createdAt !== undefined && glance.createdAt <= pr.mergedAt;
+}
+
+/** The glance the views show: none in place of a pre-merge glance on a merged PR (`isPreMergeGlance`). */
+export function shownGlance<T extends Partial<Pick<Glance, 'createdAt'>>>(pr: Pick<Pr, 'state' | 'mergedAt'>, glance: T | null): T | null {
+  return glance !== null && isPreMergeGlance(pr, glance) ? null : glance;
+}
 
 /**
  * Where a PR's glance stands, for the words the UI shows instead of "the
