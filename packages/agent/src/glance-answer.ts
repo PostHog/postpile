@@ -117,6 +117,7 @@ export function mapGlanceAnswer(answer: GlanceBatchAnswer, input: GlanceBatchInp
       createdAt: stamp.createdAt,
       headOid: item.pr.headOid,
       basis: glanceBasisFor(value.riskBasis, value.verdictBasis),
+      judgedState: item.pr.state,
     });
   }
   const missing = keys.filter((key) => !done.has(key));

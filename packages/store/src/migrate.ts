@@ -45,6 +45,7 @@ import * as scoutsVersion from './migrations/043_scouts_version.ts';
 import * as scouts from './migrations/044_scouts.ts';
 import * as pendingFollow from './migrations/045_pending_follow.ts';
 import * as scoutClosureReported from './migrations/046_scout_closure_reported.ts';
+import * as glanceJudgedState from './migrations/047_glance_judged_state.ts';
 
 interface Migration {
   version: number;
@@ -54,7 +55,7 @@ interface Migration {
 }
 
 // Append new migrations here, in order. Never edit one that has shipped.
-const migrations: Migration[] = [init, engineMemory, factRecheck, instructionsVersions, topicAreas, pullIns, pingDecisions, actionLog, workContext, dropBroughtBack, pendingWrite, prEventOrderIndex, pendingWriteKind, foundPr, dropTopicDeferred, glanceKeyFiles, topicProposalSource, cleanTopicNames, prSnooze, topicRetiredAt, dropStartFresh, prSetChange, topicKind, topicDriverPick, lesson, pendingCatchUp, macPing, prHeader, snapshotRevision, dropCi, prDiscussion, prEventChatter, prActivity, prText, retireSnapshot, prReviewUrl, prDiff, glanceBasis, prNote, topicProposalBy, prSetClosed, prCodeOwnerReviewers, scoutsVersion, scouts, pendingFollow, scoutClosureReported];
+const migrations: Migration[] = [init, engineMemory, factRecheck, instructionsVersions, topicAreas, pullIns, pingDecisions, actionLog, workContext, dropBroughtBack, pendingWrite, prEventOrderIndex, pendingWriteKind, foundPr, dropTopicDeferred, glanceKeyFiles, topicProposalSource, cleanTopicNames, prSnooze, topicRetiredAt, dropStartFresh, prSetChange, topicKind, topicDriverPick, lesson, pendingCatchUp, macPing, prHeader, snapshotRevision, dropCi, prDiscussion, prEventChatter, prActivity, prText, retireSnapshot, prReviewUrl, prDiff, glanceBasis, prNote, topicProposalBy, prSetClosed, prCodeOwnerReviewers, scoutsVersion, scouts, pendingFollow, scoutClosureReported, glanceJudgedState];
 
 /** The schema version this build writes and expects. */
 export const LATEST_VERSION = migrations[migrations.length - 1]!.version;

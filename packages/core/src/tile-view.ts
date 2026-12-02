@@ -21,7 +21,7 @@ import { isTracked } from './provenance.ts';
 import { isPrDone, TILE_STATE_ORDER } from './tiles.ts';
 import { memberTier, ownerRelation, tileTier } from './topic-queues.ts';
 import type { Glance, IsoTime, NotificationReason, Pr, PrEvent, PrKey, Tile, TileMember, TileState, UserPrState, Viewer } from './types.ts';
-import type { GlanceRefreshBlock, GlanceState } from './glance-state.ts';
+import { shownGlance, type GlanceRefreshBlock, type GlanceState } from './glance-state.ts';
 import { tileVerdict } from './tile-verdict.ts';
 import type { GlanceGap, NewestPr, PrFacts, PrSummary, TilePendingWrite, TileView } from './views.ts';
 import { whatsNew } from './whats-new.ts';
@@ -37,7 +37,8 @@ export interface PrSummaryInput {
   events: PrEvent[];
   /** The notification thread's reason, for the tier; null without a thread. */
   reason: NotificationReason | null;
-  glance: Pick<Glance, 'verdict' | 'forYou' | 'risk'> | null;
+  /** The stored glance; with `judgedState` or `createdAt`, a pre-merge one on a merged PR shows as none (`shownGlance`). */
+  glance: (Pick<Glance, 'verdict' | 'forYou' | 'risk'> & Partial<Pick<Glance, 'createdAt' | 'judgedState'>>) | null;
   glanceStale: boolean;
   glanceGap: GlanceGap | null;
   glanceState: GlanceState;
@@ -85,6 +86,8 @@ export function buildPrSummary(input: PrSummaryInput): PrSummary {
   const tier = viewer ? prTier({ pr, events, viewer, userState, reason: input.reason }) : 'rest';
   // Same NOT_YOURS reading as the Board's (the stored glance, stale or not).
   const notYours = input.glance?.verdict === 'NOT_YOURS';
+  // A verdict from before the merge answered "approve?": a merged PR never shows it (2026-12-02).
+  const glance = shownGlance(pr, input.glance);
   return {
     key: pr.key,
     title: pr.title,
@@ -101,9 +104,9 @@ export function buildPrSummary(input: PrSummaryInput): PrSummary {
     primaryAction: prPrimaryAction({ state: pr.state, authorRelation, approved, tileUnread: input.tileUnread }),
     status: prStatus(pr),
     openThreads: openThreadCount(pr),
-    verdict: input.glance?.verdict ?? null,
+    verdict: glance?.verdict ?? null,
     glanceStale: input.glanceStale,
-    forYou: input.glance?.forYou ?? null,
+    forYou: glance?.forYou ?? null,
     glanceGap: input.glanceGap,
     glanceState: input.glanceState,
     glanceRefreshBlock: input.glanceRefreshBlock,

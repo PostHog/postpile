@@ -3,7 +3,7 @@ import { agentApproveRefusal, agentApproveSkip, agentPrFacts, noVerdictBlock, ri
 import type { GlanceRefreshBlock, GlanceState } from './glance-state.ts';
 import { at, makeEvent, makePr, makeReview, NO_OPENED_READ_INPUT, singleTile, viewer } from './fixtures.ts';
 import { buildPrSummary, buildTileView, type PrSummaryInput } from './tile-view.ts';
-import type { Glance, Pr, PrEvent, PrKey, Tile, TileState, UserPrState, Verdict } from './types.ts';
+import type { Glance, NotificationReason, Pr, PrEvent, PrKey, Tile, TileState, UserPrState, Verdict } from './types.ts';
 import type { TileView } from './views.ts';
 
 const UNREAD: TileState = { kind: 'unread', unreadBecause: [], unreadOnGitHub: true, loud: false };
@@ -18,6 +18,8 @@ interface RowSpec {
   events?: PrEvent[];
   /** Defaults to ready with a glance, queued without one. */
   glanceState?: GlanceState;
+  /** The thread's reason; defaults to review_requested. */
+  reason?: NotificationReason;
   glanceRefreshBlock?: GlanceRefreshBlock;
 }
 
@@ -31,7 +33,7 @@ function rowInput(spec: RowSpec, state: TileState): PrSummaryInput {
     viewer,
     userState: null,
     events: spec.events ?? [],
-    reason: 'review_requested',
+    reason: spec.reason ?? 'review_requested',
     glance,
     glanceStale: spec.stale ?? false,
     glanceGap: null,
@@ -283,14 +285,15 @@ describe('topic Mark read', () => {
     expect(markRead?.skipped).toEqual([{ tileId: asks.tile.id, reason: 'asks_for_you' }]);
   });
 
-  // A glance is wanted on open PRs and on merged ones with an unseen merge without your review (`prWantsGlance`).
+  // A glance is wanted on open PRs and on merged ones with an unseen merge without your review, or whose unread
+  // thread names the user (`prWantsGlance`): a subscribed thread does not.
   const UNSEEN_MERGE = makeEvent({ kind: 'merged_without_review', ruleLoudness: 'quiet', seenAt: null });
   const mergedPr = (number: number) => makePr({ number, author: 'ada', state: 'MERGED' });
 
   it('does not wait for a glance on a closed PR or a merged one without an unseen merge', () => {
     const closed = tileView({ pr: makePr({ number: 1, author: 'ada', state: 'CLOSED' }) }, UNREAD);
-    const seen = tileView({ pr: mergedPr(2), events: [{ ...UNSEEN_MERGE, seenAt: at(50) }] }, UNREAD);
-    const plain = tileView({ pr: mergedPr(3) }, UNREAD);
+    const seen = tileView({ pr: mergedPr(2), events: [{ ...UNSEEN_MERGE, seenAt: at(50) }], reason: 'subscribed' }, UNREAD);
+    const plain = tileView({ pr: mergedPr(3), reason: 'subscribed' }, UNREAD);
     for (const view of [closed, seen, plain]) {
       expect(view.agent.markRead).toMatchObject({ state: 'active', reason: null });
     }
@@ -298,8 +301,12 @@ describe('topic Mark read', () => {
   });
 
   it('ignores an old pre-merge glance on a merged PR that wants none', () => {
-    const view = tileView({ pr: mergedPr(1), verdict: 'LOOK_CLOSER', risk: 'high', stale: true }, UNREAD);
+    const view = tileView({ pr: mergedPr(1), verdict: 'LOOK_CLOSER', risk: 'high', stale: true, reason: 'subscribed' }, UNREAD);
     expect(view.agent.markRead).toMatchObject({ state: 'active', reason: null });
+  });
+
+  it('waits for the glance of a merged PR whose unread thread is a review request (2026-12-02)', () => {
+    expect(tileView({ pr: mergedPr(1) }, UNREAD).agent.markRead).toMatchObject({ state: 'greyed', reason: 'rechecking' });
   });
 
   it('waits for the glance of a merged PR with an unseen merge without review', () => {
@@ -328,8 +335,8 @@ describe('topic Mark read', () => {
   it('lets a merged PR in a tile skip the glance wait but not the open one next to it', () => {
     const merged = mergedPr(1);
     const open = makePr({ number: 2, author: 'ada' });
-    expect(stackView([{ pr: merged }, { pr: open, verdict: 'LOOKS_SAFE', risk: 'low' }], UNREAD).agent.markRead).toMatchObject({ state: 'active' });
-    expect(stackView([{ pr: merged }, { pr: open }], UNREAD).agent.markRead).toMatchObject({ state: 'greyed', reason: 'rechecking' });
+    expect(stackView([{ pr: merged, reason: 'subscribed' }, { pr: open, verdict: 'LOOKS_SAFE', risk: 'low' }], UNREAD).agent.markRead).toMatchObject({ state: 'active' });
+    expect(stackView([{ pr: merged, reason: 'subscribed' }, { pr: open }], UNREAD).agent.markRead).toMatchObject({ state: 'greyed', reason: 'rechecking' });
   });
 
   it('keeps an ask for you on the open PR next to a merged one as a block', () => {

@@ -1,5 +1,7 @@
 import {
+  closedReadCheck,
   judgedReadCheck,
+  mergedReadCheck,
   judgedReadDetail,
   ownNeverReadDetail,
   prReadScope,
@@ -10,9 +12,10 @@ import {
   requestGoneReadCheck,
   requestGoneReadDetail,
   touchedReadCheck,
+  type GlanceStamp,
+  type MergedReadInput,
   type NotificationThread,
   type PrKey,
-  type QuietReadInput,
 } from '@postpile/core';
 import type { GitHubReader } from '@postpile/github';
 import type { Store } from '@postpile/store';
@@ -43,9 +46,10 @@ const NOTHING_DONE: QuietReadsResult = { marked: [], errors: [] };
  * read (or on the user's own PR they never read), else the user acted after it, else everything since they last looked
  * is automation or a person the events agent judged as not needing them,
  * else a never-opened review request no longer stands and nothing since
- * needs them.
+ * needs them, else a merged PR's glance after the merge found nothing to
+ * follow up, else the PR was closed without merging (2026-12-02).
  */
-function quietDetail(input: QuietReadInput): string | null {
+function quietDetail(input: MergedReadInput): string | null {
   const bots = quietReadCheck(input);
   if (bots.kind === 'mark') {
     return bots.neverRead ? ownNeverReadDetail(bots.bots) : quietReadDetail(bots.bots);
@@ -62,7 +66,19 @@ function quietDetail(input: QuietReadInput): string | null {
   if (requestGone.kind === 'mark') {
     return requestGoneReadDetail(requestGone.actors);
   }
+  if (mergedReadCheck(input).kind === 'mark') {
+    return quietReasonDetail('merged_safe');
+  }
+  if (closedReadCheck(input).kind === 'mark') {
+    return quietReasonDetail('closed');
+  }
   return null;
+}
+
+/** The stored glances of the merged PRs among the unread threads, for the merged rule; other PRs need none. */
+function mergedGlances(store: Store, board: Board): Map<PrKey, GlanceStamp> {
+  const keys = [...board.threads].filter(([key, thread]) => thread.unread && board.prs.get(key)?.state === 'MERGED').map(([key]) => key);
+  return store.glances.getMany(keys);
 }
 
 /**
@@ -75,7 +91,10 @@ function quietDetail(input: QuietReadInput): string | null {
  * everything since the user last looked is automation or a person's
  * activity the events agent judged as not needing them (`judgedReadCheck`,
  * "GitHub unread is PostPile unread"), and never-opened review request
- * threads whose request no longer stands (`requestGoneReadCheck`).
+ * threads whose request no longer stands (`requestGoneReadCheck`), and
+ * since 2026-12-02 merged PRs whose glance after the merge found nothing to
+ * follow up (`mergedReadCheck`) and PRs closed without merging
+ * (`closedReadCheck`).
  * Notifications that are not PRs are never touched here: they stay on
  * GitHub. Only while GitHub writes are unlocked: locked, nothing happens
  * and nothing piles up as a pending write, and the thread stays unread in
@@ -101,6 +120,7 @@ export class QuietReads {
       return [];
     }
     const fetchedAt = this.store.prs.fetchedAtByKey();
+    const glances = mergedGlances(this.store, board);
     const result: QuietCandidate[] = [];
     for (const [prKey, thread] of board.threads) {
       const pr = board.prs.get(prKey);
@@ -115,6 +135,7 @@ export class QuietReads {
         viewer,
         notYours: board.notYours.has(prKey),
         prFetchedAt: fetchedAt.get(prKey) ?? null,
+        glance: glances.get(prKey) ?? null,
       });
       if (detail !== null) {
         result.push({ thread, prKey, detail });
@@ -143,7 +164,7 @@ export class QuietReads {
   /** One summary line, prefixed with who ran it ("sync", "poll"). */
   private logMarked(origin: string, result: QuietReadsResult): void {
     if (result.marked.length > 0) {
-      this.textLog(`${origin}: handled quietly: ${result.marked.length} threads marked read on GitHub (only bots, you acted after it, or nothing that needs you since you last looked)`);
+      this.textLog(`${origin}: handled quietly: ${result.marked.length} threads marked read on GitHub (only bots, you acted after it, nothing that needs you since you last looked, merged with nothing to follow up, or closed)`);
     }
   }
 

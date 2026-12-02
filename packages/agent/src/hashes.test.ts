@@ -27,6 +27,32 @@ function glanceHash(pr = item.pr, overrides: Partial<GlanceBatchInput> = {}): st
   return glanceItemInputHash(glanceBatch({ items: [own], ...overrides }), own);
 }
 
+describe('glance hashes, after-the-fact rule for merged PRs (2026-12-02)', () => {
+  /** The current and legacy hashes for a PR in this state, as the item hashes them. */
+  function hashesFor(state: 'OPEN' | 'MERGED'): { current: string; legacy: string } {
+    const pr = makePr({ state, mergedAt: state === 'MERGED' ? '2026-09-02T00:00:00Z' : null });
+    const own = { ...item, pr };
+    const input = glanceBatch({ items: [own] });
+    return { current: glanceItemInputHash(input, own), legacy: legacyGlanceItemInputHash(input, own, '2026-09-03T00:00:00Z') };
+  }
+
+  // Computed with hashes.ts as it was before MERGED_GLANCE_RULE_VERSION.
+  const BEFORE = {
+    OPEN: { current: '10d60260542f0204c901c92b71604cb6655f90deab4dc15ad891f1b9b030c866', legacy: 'df8496f5c5197a450c23d273c16e6d51f59f9d6f7bc0552207f31610cca84ffd' },
+    MERGED: { current: 'c5c5b725977d8b3fc6ed07eb89bcff13129102746a162837c119555b438f5d31', legacy: '8726511858b886b81db072171e89a1693cb30fd259b6eed339b653b997ac10f3' },
+  };
+
+  it('leaves an open PR hash byte-identical, so no open glance is rewritten', () => {
+    expect(hashesFor('OPEN')).toEqual(BEFORE.OPEN);
+  });
+
+  it('moves a merged PR hash in every shape, so its old glance is judged again by the new rule', () => {
+    const now = hashesFor('MERGED');
+    expect(now.current).not.toBe(BEFORE.MERGED.current);
+    expect(now.legacy).not.toBe(BEFORE.MERGED.legacy);
+  });
+});
+
 describe('glanceItemInputHash', () => {
   const base = glanceHash();
 

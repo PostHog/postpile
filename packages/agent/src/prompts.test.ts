@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { chatPrompt } from './prompts/chat.ts';
 import { draftCommentPrompt } from './prompts/comment.ts';
 import { eventBatchPrompt } from './prompts/event-batch.ts';
-import { glanceBatchPrompt } from './prompts/glance-batch.ts';
+import { glanceBatchPrompt, glanceRules, MERGED_VERDICT_RULE } from './prompts/glance-batch.ts';
 import { memoryRecheckPrompt } from './prompts/memory-recheck.ts';
 import { pingDecisionPrompt } from './prompts/ping-decision.ts';
 import { setGroupingPrompt } from './prompts/sets.ts';
@@ -269,6 +269,37 @@ describe('glanceBatchPrompt, agent approver decline', () => {
 
   it('has no decline line without a decline', () => {
     expect(oneGlancePrompt(makePr({ author: 'bob' }), { kind: 'pinged', reason: 'review_requested' })).not.toContain('Agent approver: the author');
+  });
+});
+
+describe('glanceBatchPrompt, merged PRs (2026-12-02)', () => {
+  const merged = makePr({ author: 'bob', state: 'MERGED', mergedAt: '2026-09-27T10:00:00.000Z', mergedBy: 'bob' });
+
+  it('judges any merged PR after the fact, not only one merged without the user', () => {
+    const prompt = oneGlancePrompt(merged, { kind: 'pinged', reason: 'review_requested' });
+    expect(prompt).toContain('(merged, by @bob');
+    expect(prompt).toContain('For a PR that already merged (its state above says merged), judge after the fact');
+    expect(prompt).not.toContain("merged without this user's review, judge after the fact");
+  });
+
+  it('keeps Look closer after the merge for wrong assumptions, design issues and loosened rules', () => {
+    const prompt = oneGlancePrompt(merged, { kind: 'pinged', reason: 'review_requested' });
+    expect(prompt).toContain('a wrong assumption the code now rests on');
+    expect(prompt).toContain('a design or architecture issue (contracts,\n  boundaries, layout, a new pattern others will copy)');
+    expect(prompt).toContain('a rule or convention that got loosened');
+  });
+
+  it('calls a merge without review, implementation checks and test gaps no reason to look closer after the merge', () => {
+    const prompt = oneGlancePrompt(merged, { kind: 'pinged', reason: 'review_requested' });
+    expect(prompt).toContain("Not on its own: merging without this user's review");
+    expect(prompt).toContain('implementation checks (permissions, timeouts, whether something publishes or deploys)');
+    expect(prompt).toContain('those are LOOKS_SAFE after the merge');
+    expect(prompt).toContain('forYou names the\n  follow-up (ask the author about X, a follow-up PR for Y), never "skim the diff"');
+  });
+
+  it('shares the rule with the topic digest through glanceRules', () => {
+    const rules = glanceRules({ topic: null, dossier: null, items: [{ pr: merged, provenance: { kind: 'pinged', reason: 'review_requested' } }], viewer, context: emptyContext, attempt: 1 });
+    expect(rules).toContain(MERGED_VERDICT_RULE);
   });
 });
 

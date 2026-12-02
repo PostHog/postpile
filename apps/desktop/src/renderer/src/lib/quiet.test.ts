@@ -15,6 +15,8 @@ describe('Handled quietly helpers', () => {
     expect(quietReasonText({ reason: 'approved', bots: [] })).toBe('you approved after it');
     expect(quietReasonText({ reason: 'replied', bots: [] })).toBe('you replied after it');
     expect(quietReasonText({ reason: 'opened', bots: [] })).toBe('opened in PostPile');
+    expect(quietReasonText({ reason: 'merged_safe', bots: [] })).toBe('merged, nothing to follow up');
+    expect(quietReasonText({ reason: 'closed', bots: [] })).toBe('closed without merging');
     expect(quietReasonText({ reason: 'judged', bots: ['lyra', 'CI'] })).toBe('nothing asked of you (lyra, CI)');
     expect(quietReasonText({ reason: 'request_gone', bots: ['alice', 'CI'] })).toBe('request gone, nothing asked of you (alice, CI)');
   });

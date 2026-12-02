@@ -34,7 +34,7 @@ export function reviveRetiredTopics(store: Store, newEventIds: string[], at: str
 }
 
 /** The thread's PR, read as the quiet reads read it, would be cleared by rule. Unknown PR or no viewer: not clearable. */
-function clearableNow(board: Board, prKey: PrKey, fetchedAt: Map<PrKey, string>): boolean {
+function clearableNow(store: Store, board: Board, prKey: PrKey, fetchedAt: Map<PrKey, string>): boolean {
   const thread = board.threads.get(prKey);
   const pr = board.prs.get(prKey);
   if (!thread || !pr || board.viewer === null) {
@@ -48,6 +48,8 @@ function clearableNow(board: Board, prKey: PrKey, fetchedAt: Map<PrKey, string>)
     viewer: board.viewer,
     notYours: board.notYours.has(prKey),
     prFetchedAt: fetchedAt.get(prKey) ?? null,
+    // Only the merged rule reads it; open PRs never need the lookup.
+    glance: pr.state === 'MERGED' ? store.glances.get(prKey) : null,
   });
 }
 
@@ -72,7 +74,7 @@ export function reviveUnreadTopics(store: Store, at: string, skipClearableByRule
   }
   const board = Board.load(store, at);
   const fetchedAt = store.prs.fetchedAtByKey();
-  const holdsUnread = (key: PrKey) => board.threads.get(key)?.unread === true && !(skipClearableByRule && clearableNow(board, key, fetchedAt));
+  const holdsUnread = (key: PrKey) => board.threads.get(key)?.unread === true && !(skipClearableByRule && clearableNow(store, board, key, fetchedAt));
   let revived = 0;
   store.transaction(() => {
     for (const topic of retired) {

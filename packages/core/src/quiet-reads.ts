@@ -6,7 +6,9 @@
 // or a person's activity the events agent judged as not needing them ("GitHub
 // unread is PostPile unread"); a fourth, opening the PR in PostPile, is
 // decided by the engine from the tile; a fifth: a review request the user
-// never opened that no longer stands, with nothing since that needs them.
+// never opened that no longer stands, with nothing since that needs them; a
+// sixth: a merged PR whose glance after the merge found nothing to follow
+// up; a seventh: a PR closed without merging (both 2026-12-02).
 // Notifications that are not PRs (releases, issues) are marked read too.
 // Rules only, no IO. DESIGN.md "Handled quietly", "You already dealt with
 // it" and "GitHub unread is PostPile unread" have the reasons behind each
@@ -26,7 +28,7 @@
 import { isAutomation, isMadeByAutomation } from './bots.ts';
 import type { NotificationLanding } from './debug-views.ts';
 import { editMentionOf, isRoutingTeamMention } from './events.ts';
-import { ADDRESSED_KINDS, PUSH_KINDS } from './kinds.ts';
+import { ADDRESSED_KINDS, PERSONAL_ASK_KINDS, PUSH_KINDS } from './kinds.ts';
 import { isOwnEvent, lastTouch, READING_TOUCH_KINDS, type TouchKind } from './last-touch.ts';
 import { effectiveLoudness, isUnseenLoud, isUnseenMergeWithoutReview } from './loudness.ts';
 import { isViewerSubject } from './mentions.ts';
@@ -35,8 +37,8 @@ import { isBotAuthor, isPrOwner } from './pr-owners.ts';
 import { isTeamRequestOnOwnPr, reviewRequest, reviewRequestTarget, teamRequestTakenBy } from './review-request.ts';
 import { sawEverythingBefore } from './saw-before-acting.ts';
 import { snapshotCoversSince } from './snapshot-coverage.ts';
-import type { EventKind, IsoTime, NotificationThread, Pr, PrEvent, PrKey, Review, UserPrState, Viewer } from './types.ts';
-import { prWhoseTurn } from './whose-turn.ts';
+import type { EventKind, Glance, IsoTime, NotificationThread, Pr, PrEvent, PrKey, Review, UserPrState, Viewer } from './types.ts';
+import { askAfterMerge, prWhoseTurn, unansweredAsk } from './whose-turn.ts';
 
 /** How far back the "Handled quietly" view looks. */
 export const HANDLED_QUIETLY_DAYS = 7;
@@ -93,7 +95,7 @@ export function botNames(events: PrEvent[]): string[] {
  *   sync left out at its cap, or whose fetch failed), or the query's caps cut it inside the
  *   unread interval (`snapshotCoversSince`), so a person's comment may be missing
  * - human_activity: someone else did something since the last read, or nothing known happened
- * - unseen_merge: a merge without the user's review is never marked read by PostPile
+ * - unseen_merge: a merge without the user's review they have not seen: only the merged rule (`mergedReadCheck`) clears one
  * - unseen_loud: the PR has unseen loud news (an automation event the agent raised, the app's Look closer)
  * - your_move: whose turn is the user's, and it was not before their last read (`isNewYourMove`)
  */
@@ -214,8 +216,10 @@ export function quietReadCheck(input: QuietReadInput): QuietReadCheck {
  * - judged: since the user last looked only automation and people's activity the events agent judged as not needing them
  * - request_gone: a never-opened review request that no longer stands, and since it only automation and judged activity
  * - opened: the user opened the PR in PostPile while nothing was asked of them
+ * - merged_safe: merged, and the glance after the merge found nothing to follow up
+ * - closed: closed without merging
  */
-export type QuietReason = 'bots' | TouchReason | 'judged' | 'request_gone' | 'opened';
+export type QuietReason = 'bots' | TouchReason | 'judged' | 'request_gone' | 'opened' | 'merged_safe' | 'closed';
 
 /** The "you acted after it" reasons, by the user's newest review or comment. */
 export type TouchReason = 'approved' | 'changes_requested' | 'reviewed' | 'replied';
@@ -545,19 +549,176 @@ export function requestGoneReadCheck(input: QuietReadInput): RequestGoneReadChec
   return { kind: 'mark', actors: botNames(after) };
 }
 
+/** What the merged rule reads of the PR's stored glance. */
+export type GlanceStamp = Pick<Glance, 'verdict' | 'createdAt' | 'judgedState'>;
+
+export interface MergedReadInput extends QuietReadInput {
+  /** The PR's stored glance, stale or not; null without one. */
+  glance: GlanceStamp | null;
+}
+
+/**
+ * Why a thread is left alone by the "merged, nothing to follow up" rule:
+ * - not_unread: GitHub has it read already
+ * - not_merged: the PR is open or closed without merging
+ * - stale_snapshot: the stored PR snapshot is older than the thread's last update, or cut off at the query's caps
+ * - no_glance: the PR has no glance
+ * - pre_merge_glance: the glance did not judge the merged PR (it judged the open one, or did not record what it judged), so it answered "approve?", not "follow up?"
+ * - look_closer: the glance after the merge says Look closer
+ * - asked_after_merge: a person asked the user after the merge and waits for an answer (`askAfterMerge`)
+ * - unseen_loud: unseen loud news on the PR besides the merge and the review requests of the user it settled
+ * - not_judged: a person's activity besides the merge the events agent has not judged yet (`awaitsJudgement`)
+ */
+export type MergedSkip =
+  | 'not_unread'
+  | 'not_merged'
+  | 'stale_snapshot'
+  | 'no_glance'
+  | 'pre_merge_glance'
+  | 'look_closer'
+  | 'asked_after_merge'
+  | 'unseen_loud'
+  | 'not_judged';
+
+export type MergedReadCheck = { kind: 'mark' } | { kind: 'skip'; why: MergedSkip };
+
+/** The merge itself: the glance after it is what the merged rule reads. */
+function isMergeEvent(event: PrEvent): boolean {
+  return event.kind === 'merged' || event.kind === 'merged_without_review';
+}
+
+/**
+ * What the merged rule reads instead of counting it as loud news: the merge,
+ * and a review request of the viewer or their team made before it (the
+ * merge settled it, and asks nothing any more, like `requestGoneReadCheck`
+ * reads requests that no longer stand).
+ */
+function settledByMerge(event: PrEvent, pr: Pr, viewer: Viewer, mergedAt: IsoTime): boolean {
+  return isMergeEvent(event) || (isRequestOfViewer(event, pr, viewer) && event.at <= mergedAt);
+}
+
+/**
+ * Whether PostPile may mark a merged PR's thread read on GitHub because its
+ * glance, which judged the merged PR (`judgedState`), found nothing to
+ * follow up (Looks safe or Not yours; DESIGN.md "Merged without your
+ * review" rule 5, 2026-12-02). The only rule that clears an unseen merge
+ * without the user's review. A glance that judged the open PR never
+ * clears, even when stored after the merge (a run that started before
+ * it): it answered whether to approve. One that did not record what it
+ * judged (stored before 2026-12-02) never clears either. A person's ask after the merge, other unseen loud news (the
+ * merge and the review requests it settled are not news here) and a
+ * person's activity the events agent has not judged yet keep the thread
+ * unread; the snapshot must cover the unread interval like every rule.
+ */
+export function mergedReadCheck(input: MergedReadInput): MergedReadCheck {
+  const { thread, pr, events, viewer, glance } = input;
+  if (!thread.unread) {
+    return { kind: 'skip', why: 'not_unread' };
+  }
+  if (pr.state !== 'MERGED' || pr.mergedAt === null) {
+    return { kind: 'skip', why: 'not_merged' };
+  }
+  if (!prCoversThread(input, thread.lastReadAt)) {
+    return { kind: 'skip', why: 'stale_snapshot' };
+  }
+  if (glance === null) {
+    return { kind: 'skip', why: 'no_glance' };
+  }
+  if (glance.judgedState !== 'MERGED') {
+    return { kind: 'skip', why: 'pre_merge_glance' };
+  }
+  if (glance.verdict === 'LOOK_CLOSER') {
+    return { kind: 'skip', why: 'look_closer' };
+  }
+  if (askAfterMerge(pr, events, viewer) !== null) {
+    return { kind: 'skip', why: 'asked_after_merge' };
+  }
+  const mergedAt = pr.mergedAt;
+  if (events.some((event) => isUnseenLoud(event) && !settledByMerge(event, pr, viewer, mergedAt))) {
+    return { kind: 'skip', why: 'unseen_loud' };
+  }
+  if (events.some((event) => !isMergeEvent(event) && awaitsJudgement(event, pr, viewer))) {
+    return { kind: 'skip', why: 'not_judged' };
+  }
+  return { kind: 'mark' };
+}
+
+/**
+ * Why a thread is left alone by the "closed without merging" rule:
+ * - not_unread: GitHub has it read already
+ * - not_closed: the PR is open or merged
+ * - stale_snapshot: the stored PR snapshot is older than the thread's last update, or cut off at the query's caps
+ * - own_pr_closed: the user's own PR, closed by someone else (or by nobody known)
+ * - asked_after_close: a person asked the user after the close and waits for an answer
+ */
+export type ClosedSkip = 'not_unread' | 'not_closed' | 'stale_snapshot' | 'own_pr_closed' | 'asked_after_close';
+
+export type ClosedReadCheck = { kind: 'mark' } | { kind: 'skip'; why: ClosedSkip };
+
+/** The newest close among the PR's events; undefined when none is known. */
+function lastClose(events: PrEvent[]): PrEvent | undefined {
+  return events.filter((event) => event.kind === 'closed').toSorted((a, b) => a.at.localeCompare(b.at)).at(-1);
+}
+
+/**
+ * A person's personal ask of the viewer made after the close and not
+ * answered since (`unansweredAsk`, like `askAfterMerge`). Without a known
+ * close every unanswered personal ask counts.
+ */
+function askAfterClose(pr: Pr, events: PrEvent[], viewer: Viewer, closedAt: IsoTime | null): PrEvent | null {
+  const ask = unansweredAsk(pr, events, viewer, PERSONAL_ASK_KINDS);
+  if (ask === null || (closedAt !== null && ask.at <= closedAt)) {
+    return null;
+  }
+  return ask;
+}
+
+/**
+ * Whether PostPile may mark a PR thread read on GitHub because the PR was
+ * closed without merging (DESIGN.md "Handled quietly" › Closed without
+ * merging, 2026-12-02): a closed PR lands nothing, so it carries no risk.
+ * Two cases stay unread: the user's own PR closed by someone else, and a
+ * person's personal ask after the close that waits for an answer. The
+ * snapshot must cover the unread interval like every rule.
+ */
+export function closedReadCheck(input: QuietReadInput): ClosedReadCheck {
+  const { thread, pr, events, viewer } = input;
+  if (!thread.unread) {
+    return { kind: 'skip', why: 'not_unread' };
+  }
+  if (pr.state !== 'CLOSED') {
+    return { kind: 'skip', why: 'not_closed' };
+  }
+  if (!prCoversThread(input, thread.lastReadAt)) {
+    return { kind: 'skip', why: 'stale_snapshot' };
+  }
+  const close = lastClose(events);
+  if (isPrOwner(pr, viewer.login) && (close === undefined || !isOwnEvent(close, viewer))) {
+    return { kind: 'skip', why: 'own_pr_closed' };
+  }
+  if (askAfterClose(pr, events, viewer, close?.at ?? null) !== null) {
+    return { kind: 'skip', why: 'asked_after_close' };
+  }
+  return { kind: 'mark' };
+}
+
 /**
  * The quiet reads would mark this PR thread read: only bots since the last
  * read, the user acted after it, everything since they last looked judged
- * quiet, or a never-opened review request that no longer stands. A retired
- * topic comes back only for a thread that is not (`reviveUnreadTopics`):
- * bot-only noise the quiet reads clear brings nothing back.
+ * quiet, a never-opened review request that no longer stands, a merged PR
+ * whose glance after the merge found nothing to follow up (only with
+ * `glance` given), or a PR closed without merging. A retired topic comes
+ * back only for a thread that is not (`reviveUnreadTopics`): noise the
+ * quiet reads clear brings nothing back.
  */
-export function clearableByRule(input: QuietReadInput): boolean {
+export function clearableByRule(input: QuietReadInput & { glance?: GlanceStamp | null }): boolean {
   return (
     quietReadCheck(input).kind === 'mark' ||
     touchedReadCheck(input).kind === 'mark' ||
     judgedReadCheck(input).kind === 'mark' ||
-    requestGoneReadCheck(input).kind === 'mark'
+    requestGoneReadCheck(input).kind === 'mark' ||
+    mergedReadCheck({ ...input, glance: input.glance ?? null }).kind === 'mark' ||
+    closedReadCheck(input).kind === 'mark'
   );
 }
 
@@ -776,6 +937,8 @@ const QUIET_REASON_DETAILS: Record<Exclude<QuietReason, NamedReason>, string> = 
   reviewed: 'you reviewed after it',
   replied: 'you replied after it',
   opened: 'opened in PostPile',
+  merged_safe: 'merged, glance found nothing to follow up',
+  closed: 'closed without merging',
 };
 
 function namesAfter(detail: string, prefix: string): string[] {

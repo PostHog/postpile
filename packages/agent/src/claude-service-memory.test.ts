@@ -485,6 +485,8 @@ describe('RunnerAgentService.glanceBatch', () => {
         createdAt: NOW,
         headOid: input.items[0]!.pr.headOid,
         basis: null,
+        // The state of the snapshot in the prompt, so a run that started before a merge never reads as post-merge.
+        judgedState: input.items[0]!.pr.state,
       },
     ]);
     expect(result.missing).toEqual(['acme/app#2', 'acme/app#3']);

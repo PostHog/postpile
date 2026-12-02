@@ -1094,14 +1094,60 @@ the reasons and does not flip back:
    unseen `merged_without_review` event (and, since 2026-10-26, merged PRs
    whose unread thread names the user or their team, see "Asked after the
    merge"). The glance then answers "worth a
-   look after the fact?": LOOK_CLOSER is worth a look (what the user would
-   have pushed back on), LOOKS_SAFE is fine, NOT_YOURS is rule 3. History:
+   look after the fact?": LOOK_CLOSER is worth a look, LOOKS_SAFE is fine,
+   NOT_YOURS is rule 3. History:
    glances were for open PRs only since the first build, when agent calls had
    a small cap; 2026-09-28 "cost shall not be an issue".
+   *After-the-fact criteria* (2026-12-02, `MERGED_VERDICT_RULE` in the glance
+   prompt, for any merged PR being glanced, not only a merge without
+   review): LOOK_CLOSER only for a wrong assumption the code now rests on, a
+   design or architecture issue (contracts, boundaries, layout, a new
+   pattern others will copy), or a rule or convention that got loosened
+   (baselines, lint, isolation). Merging without the user's review,
+   implementation checks (permissions, timeouts, does X publish) and test
+   gaps are LOOKS_SAFE after the merge, and forYou names the follow-up (ask
+   the author, a follow-up PR), not "skim the diff". Why: on a DB copy
+   (since 2026-11-18), 271 PRs merged while the user's review was asked got
+   a post-merge glance: 89 Look closer, 166 Looks safe, 16 Not yours. About a
+   third of the sampled Look closer reasons were real design issues (a
+   facade contract changed, a product importing another without a facade,
+   a new pattern others will copy, a state-only migration); two thirds were
+   pre-merge checks ("confirm the permission is scoped", "check timeouts")
+   or just "merged without team-devex review". Owner: before the merge, Look
+   closer is about specific risks and design traps; after it, only wrong
+   assumptions, design issues and architecture. Before, LOOK_CLOSER meant
+   "what they would have pushed back on". Every glance hash shape of a
+   merged PR carries the rule's version last (`MERGED_GLANCE_RULE_VERSION`,
+   m1), so merged PRs that want a glance are judged again by the new rule
+   once, while open PRs' hashes stay byte-identical and their glances are
+   not rewritten (`GLANCE_PROMPT_VERSION` stays g3).
+   *No verdict from before the merge* (2026-12-02): a glance that judged the
+   open PR answered "can this be approved?" ("Approve if…",
+   "re-review the workflow changes, then re-approve"). Each glance records
+   the PR state it judged (`Glance.judgedState`, `pr_glance.judged_state`,
+   migration 047, from the snapshot in its prompt): a run that started on
+   the open PR can be stored after the merge, so the write time alone is no
+   proof (PostHog Review bot on PR #235). Glances stored before that fall
+   back to `createdAt` at or before `mergedAt`. On a merged PR such a glance is
+   stale for the glance job (`isPreMergeGlance`, `GlanceInputs.isCurrent`),
+   so a merged PR that still wants a glance gets one after the fact, and the
+   views never show its verdict or advice (`shownGlance`: tile row, reason
+   line, PR pane, MCP reads): the PR reads like one whose glance is missing,
+   "writing" or "queued" while a new one is due, no glance when the PR gets
+   none. Its NOT_YOURS still counts for rule 3 (`Board.notYours` reads the
+   stored glance). The real case: a PR merged yesterday still showed its
+   pre-merge "re-approve" glance, because the user had approved an earlier
+   head, so there was no merge without their review and no new glance.
 5. *Mark read settles it.* Mark read on the tile marks the event seen (the tile
    becomes done) and the thread read on GitHub, through the normal mark-read
-   queue, undo window and writes lock. PostPile never marks these read by
-   itself: no quiet read, and no open-read without the user's pick. A PR the
+   queue, undo window and writes lock. Until 2026-12-02 PostPile never
+   marked these read by itself: no quiet read, and no open-read without the
+   user's pick. Since 2026-12-02 one quiet read does: a merged PR whose
+   glance judged the merged PR and says LOOKS_SAFE or NOT_YOURS
+   ("Handled quietly" › Merged with nothing to follow up). Look closer ones
+   stay surfaced and wait for the user's Mark read as before. Why: all 271
+   post-merge glances on the DB copy (rule 4) waited for a manual Mark read,
+   about 20 merged PRs a day, 166 of them Looks safe. A PR the
    user picks and keeps open through the dwell is marked like any other open
    ("You already dealt with it" part 3, owner 2026-10-10, Q2): the user looked
    at it. A merge that lands while the PR sits open in the pane does not mark
@@ -1146,10 +1192,14 @@ question is still a question after the merge.
    lines and show the author's own words (`withoutLeadingQuote` in
    `events.ts`); a comment that is only a quote keeps the quote.
 3. *Glance.* A merged PR whose thread is unread with reason `mention`,
-   `team_mention` or `assign` gets a glance, like an unseen merge without
-   review (`prWantsGlance`, which now takes the thread). GitHub's reason does
-   not say which team, so a routing team's mention counts too. Subscribed,
-   state change and other reasons, read threads and closed PRs get none.
+   `team_mention`, `assign` or (since 2026-12-02) `review_requested` gets a
+   glance, like an unseen merge without review (`prWantsGlance`, which now
+   takes the thread). GitHub's reason does not say which team, so a routing
+   team's mention counts too. Subscribed, state change and other reasons,
+   read threads and closed PRs get none. `review_requested` came in
+   2026-12-02: a user who approved an earlier head has no merge without
+   their review, so the merged PR kept its pre-merge "re-approve" glance
+   for good.
 4. *Inbox catch-up.* A merged PR where it is the user's move (rule 1,
    `CleanupThread.yourMove`) is not counted in the Merged PRs row (nor in
    the "look safe" item) and is never cleared, so "a merged PR asks nothing
@@ -6496,10 +6546,15 @@ team mention, a question or reply to you, an unseen merge without your review.
 (Since 2026-10-02 a never-opened request that no longer stands may clear, see
 "Handled quietly" › Review requests that no longer stand. Since 2026-11-30 a
 bot asking your team on your own PR is bot activity, not an ask, see
-"Handled quietly" › Own PRs: only people keep them unread.)
+"Handled quietly" › Own PRs: only people keep them unread. Since
+2026-12-02 a merged PR whose glance after the merge found nothing to follow
+up, and a PR closed without merging, clear by their own rules, see
+"Handled quietly" › Merged with nothing to follow up, Closed without
+merging.)
 These stay unread until you deal with them, also after the PR merged and a
-teammate reviewed. Not clearance evidence either: an agent NOT_YOURS, age,
-merged or closed state, an old handled mark or approval.
+teammate reviewed. Not clearance evidence for the other rules either: an
+agent NOT_YOURS, age, merged or closed state, an old handled mark or
+approval.
 
 The existing safety checks stay: fresh and complete snapshot, the writes
 lock (locked: the thread stays unread in PostPile), the guarded re-read of
@@ -7750,8 +7805,10 @@ too).
    comment, so 14 merged own PRs stayed unread after 0.10.0); on 2026-09-30
    only findings blocked, not plain bot comments, CI or deploys.
 3. *No unseen merge without the user's review* ("Merged without your
-   review", rule 5: PostPile never marks those read by itself). Checked on
-   its own, since a merge queue bot merging counts as bot activity.
+   review", rule 5). Checked on its own, since a merge queue bot merging
+   counts as bot activity. Since 2026-12-02 such a thread clears only
+   through "Merged with nothing to follow up" below (`mergedReadCheck`);
+   every other rule keeps skipping it as `unseen_merge`.
 4. *Nothing asked of the user.* No unseen loud news on the PR, and whose
    turn (`prWhoseTurn`, with the glance's NOT_YOURS as the tile reads it)
    is not a new `you` (since 2026-09-30, "New moves only" below; before,
@@ -7947,6 +8004,50 @@ it shows up as checks, threads and the whose-turn footer anyway.
 The property spec mirrors all three (`expectedQuietRead`,
 `isQuietReadAutomation`, `expectedNewMoveFromPeople` in
 `testing/spec-rules.ts`).
+
+**Merged with nothing to follow up** (Decided 2026-12-02). The owner sifts
+through about 20 merged PRs a day; on a DB copy all 271 post-merge glances
+waited for a manual Mark read ("Merged without your review" rule 4 and 5).
+Core `mergedReadCheck`, all of these:
+
+- GitHub has the thread unread and the PR is merged. Any merged PR, not
+  only a merge without the user's review; the bots-only, acted-after and
+  judged rules still skip an unseen merge without review.
+- The PR's stored glance judged the merged PR (`judgedState` MERGED) and
+  says LOOKS_SAFE or NOT_YOURS. A glance that judged the open PR never
+  clears, also when stored after the merge (a run that started before it;
+  it answered "approve?"). A glance without a recorded state (stored
+  before 2026-12-02) never clears either; the merged-rule hash version
+  (`MERGED_GLANCE_RULE_VERSION`) has those re-glanced anyway. Look closer
+  stays surfaced.
+- No person's ask after the merge that waits for an answer (`askAfterMerge`,
+  "Asked after the merge").
+- No other unseen loud news. The merge itself and a review request of the
+  user or their team made before the merge are not news here: the merge
+  settled the request, which asks nothing any more (as the request-gone
+  rule reads its requests). A request made after the merge still blocks.
+- No person's activity besides the merge that the events agent has not
+  judged yet (`awaitsJudgement`).
+- The snapshot covers the thread (`snapshotCoversSince` from the last read,
+  from the start when never read), the writes lock is open, and the thread
+  is read again right before the write, like every rule.
+
+Log detail "merged, glance found nothing to follow up"; Handled quietly
+says "merged, nothing to follow up". The mirror sees the events up to the
+thread's update, the `merged_without_review` event among them, so the tile
+is done. The engine passes the stored glance (verdict, `createdAt` and
+`judgedState`) only for merged PRs with an unread thread.
+
+**Closed without merging** (Decided 2026-12-02). A PR closed without
+merging lands nothing, so it carries no risk (owner). Core
+`closedReadCheck` marks its unread thread read, never-read threads and
+people's activity included. Two cases stay unread: the user's own PR
+(`isPrOwner`) closed by someone else, or by nobody known (no `closed`
+event); and a person's personal ask (mention, question, reply) made after
+the newest close and not answered (`unansweredAsk`; with no known close
+every unanswered personal ask counts). Snapshot coverage, the writes lock
+and the re-read before the write as for every rule. Log detail and
+Handled quietly: "closed without merging".
 
 **Capped snapshots** (Decided 2026-10-02). Bot-heavy PRs stayed unread for
 days: review bots post dozens of reviews and threads, the query keeps the

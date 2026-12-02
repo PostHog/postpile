@@ -1947,6 +1947,27 @@ the app meanwhile.
 
 ## Decided
 
+- **Merged and closed PR noise** (2026-12-02, owner: "I agree with your
+  recommendation. all four!"; DESIGN.md "Merged without your review" rules
+  4 and 5, "Asked after the merge" rule 3, "Handled quietly" › Merged with
+  nothing to follow up, Closed without merging). Owner's framing: before
+  the merge, Look closer is about specific risks and design traps; after
+  the merge only wrong assumptions, design issues and architecture count;
+  closed PRs carry no risk. Four changes: (1) post-merge glances say Look
+  closer only for a wrong assumption, a design or architecture issue or a
+  loosened rule, for any merged PR; (2) a merged PR whose glance after the
+  merge says Looks safe or Not yours is marked read by the quiet reads
+  (reverses rule 5 for these; Look closer stays surfaced); (3) a merged PR
+  whose unread thread is a review request gets a glance, a glance from
+  before the merge is stale on a merged PR and never shown; (4) a PR closed
+  without merging is marked read quietly, except the user's own PR closed
+  by someone else and a personal ask after the close. Why: about 20 merged
+  PRs a day, and on a DB copy all 271 post-merge glances waited for a
+  manual Mark read, two thirds of the Look closer reasons pre-merge checks.
+  Existing post-merge glances are re-judged once: merged PRs' glance hashes
+  carry `MERGED_GLANCE_RULE_VERSION` (m1); open PRs' hashes are unchanged,
+  so their glances are not rewritten.
+
 - **Hard CODEOWNERS requests rank and say so** (2026-12-01, owner; DESIGN.md
   "Picked, pulled in or routed" point 5). A team request is hard when
   CODEOWNERS (or a ruleset's required reviewers) asked the team and the
