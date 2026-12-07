@@ -8,6 +8,7 @@ type PostHogFetch = NonNullable<PostHogOptions['fetch']>;
 interface SentEvent {
   event?: string;
   properties?: Record<string, unknown>;
+  options?: Record<string, unknown>;
   distinct_id?: string;
 }
 
@@ -20,7 +21,8 @@ function fakeFetch(): { fetch: PostHogFetch; sent: SentEvent[] } {
       const payload = JSON.parse(text) as { batch?: SentEvent[] };
       sent.push(...(payload.batch ?? []));
     }
-    return { status: 200, text: async () => '{"status":"Ok"}', json: async () => ({ status: 'Ok' }) };
+    // Capture v1 answers with one result per event; an event without one counts as delivered.
+    return { status: 200, text: async () => '{"results":{}}', json: async () => ({ results: {} }) };
   };
   return { fetch, sent };
 }
@@ -57,6 +59,8 @@ describe('PostHogTelemetry', () => {
     const found = sent.find((event) => event.event === 'sync_completed')!;
     expect(found.distinct_id).toBe('install-1');
     expect(found.properties).toMatchObject({ app_version: '0.1.0', profile: 'default', prs_fetched: 3, trigger: 'manual' });
+    expect(found.options).toEqual({ process_person_profile: true });
+    expect(found.properties).not.toHaveProperty('$process_person_profile');
   });
 
   it('drops a prop that looks like a path or is too long, and only warns once', async () => {
