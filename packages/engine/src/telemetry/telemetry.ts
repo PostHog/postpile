@@ -11,6 +11,9 @@ import { telemetryEnabled } from './telemetry-env.ts';
 export const TELEMETRY_API_KEY = 'phc_t9DcYfh6V9x9GroikAo6ugqosWQzamAZomKJAvTwMGSY';
 export const TELEMETRY_HOST = 'https://us.i.posthog.com';
 
+// Every event updates the person, so person processing stays on; capture v1 takes it as an event option.
+const EVENT_OPTIONS = { process_person_profile: true };
+
 export interface TelemetryPersonInfo {
   appVersion: string;
   osVersion: string;
@@ -65,14 +68,6 @@ function posthogChunkIds(): unknown {
   return (globalThis as { _posthogChunkIds?: unknown })._posthogChunkIds;
 }
 
-/** Carries a scrubbed type/message pair into captureException without re-exposing the original (possibly unsafe) error. */
-class NamedError extends Error {
-  constructor(name: string, message: string) {
-    super(message);
-    this.name = name;
-  }
-}
-
 export interface PostHogTelemetryOptions {
   installId: string;
   appVersion: string;
@@ -102,7 +97,7 @@ export class PostHogTelemetry implements Telemetry {
     });
     this.distinctId = options.installId;
     this.log = options.log ?? ((line) => console.log(line));
-    this.superProps = { app_version: options.appVersion, profile: options.profile, $process_person_profile: true };
+    this.superProps = { app_version: options.appVersion, profile: options.profile };
   }
 
   private warnOnce(key: string): void {
@@ -122,6 +117,7 @@ export class PostHogTelemetry implements Telemetry {
       distinctId: this.distinctId,
       event,
       properties: { ...this.superProps, ...this.clean(props as Record<string, unknown>) },
+      options: EVENT_OPTIONS,
     });
   }
 
@@ -153,10 +149,11 @@ export class PostHogTelemetry implements Telemetry {
    * than parsed by posthog-node from a stack string: the frames carry the
    * bundle-relative file, line, column and hog chunk id, which is
    * what PostHog needs to find the uploaded source map (the SDK would look
-   * chunk ids up by the full, unscrubbed path). The list passed as a
-   * property replaces the one the SDK builds. posthog-node still adds
-   * `$release_id` from the injected `_posthogReleaseId`, so the exception
-   * belongs to the release that built this bundle.
+   * chunk ids up by the full, unscrubbed path). It goes through `capture`,
+   * because posthog-node 6's `captureException` drops a caller's
+   * `$exception_list` and builds one from the unscrubbed stack. posthog-node
+   * still adds `$release_id` from the injected `_posthogReleaseId`, so the
+   * exception belongs to the release that built this bundle.
    */
   private sendException(info: SafeException, shape: ExceptionShape, context: Record<string, unknown>): void {
     // PostHog wants the oldest frame first and the throwing frame last.
@@ -175,8 +172,12 @@ export class PostHogTelemetry implements Telemetry {
       mechanism: { type: shape.mechanism, handled: false, synthetic: false },
       stacktrace: frames.length > 0 ? { type: 'raw', frames } : undefined,
     };
-    const properties = { ...this.superProps, ...this.clean(context), $exception_list: [exception] };
-    this.client.captureException(new NamedError(info.type, info.message), this.distinctId, properties);
+    this.client.capture({
+      distinctId: this.distinctId,
+      event: '$exception',
+      properties: { ...this.superProps, ...this.clean(context), $exception_list: [exception] },
+      options: EVENT_OPTIONS,
+    });
   }
 
   captureException(error: unknown, context: Record<string, unknown> = {}): void {
