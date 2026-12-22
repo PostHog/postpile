@@ -43,6 +43,8 @@ Done once, on 2026-09-28, when the repo went public. Kept here so a new repo or 
    git push origin v0.2.0
    ```
 
+   The run waits for an approval in Slack, in `#approvals-devex`. One approval covers both jobs.
+
    If the Release workflow does not start (a tag ruleset bypass does not fire the push trigger), run it by hand: Actions › Release › Run workflow, with the tag. Pick the tag under "Use workflow from" as well: the `desktop-signing` and `homebrew-tap` environments only admit `v*` refs, and GitHub rejects a run from `main` there.
 
 6. **What the workflow does** (`.github/workflows/release.yml`):
